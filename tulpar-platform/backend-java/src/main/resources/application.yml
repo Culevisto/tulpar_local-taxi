@@ -1,0 +1,20 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: tulpar-backend
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/tulpardb}
+    username: ${SPRING_DATASOURCE_USERNAME:tulpar}
+    password: ${SPRING_DATASOURCE_PASSWORD:tulpar_secret_password}
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: false
+    properties:
+      hibernate:
+        format_sql: true
+
+tulpar:
+  ml-service-url: ${ML_SERVICE_URL:http://localhost:8000}

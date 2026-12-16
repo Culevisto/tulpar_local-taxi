@@ -1,0 +1,951 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tulpar 3D — Bishkek Urban Mobility Map</title>
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; }
+    body { background: #070b14; color: #f1f5f9; overflow: hidden; height: 100vh; }
+    #map { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; }
+
+    .hud-left {
+      position: absolute; top: 18px; left: 18px; width: 380px; z-index: 20;
+      background: rgba(15, 23, 42, 0.9); backdrop-filter: blur(14px);
+      border: 1px solid rgba(56, 189, 248, 0.28); border-radius: 16px;
+      padding: 18px; display: flex; flex-direction: column; gap: 12px;
+      box-shadow: 0 20px 40px rgba(0, 0, 0, 0.65);
+    }
+
+    .hud-top-right {
+      position: absolute; top: 18px; right: 18px; z-index: 20;
+      display: flex; gap: 8px; flex-wrap: wrap;
+    }
+
+    .chip-btn {
+      background: rgba(15, 23, 42, 0.9); backdrop-filter: blur(12px);
+      border: 1px solid rgba(148, 163, 184, 0.25); color: #e2e8f0;
+      padding: 8px 14px; border-radius: 999px; font-size: 12px; font-weight: 600;
+      cursor: pointer; transition: 0.2s;
+    }
+    .chip-btn.active, .chip-btn:hover {
+      border-color: #38bdf8; background: rgba(2, 132, 199, 0.35); color: #fff;
+    }
+
+    .header { display: flex; justify-content: space-between; align-items: center; }
+    .logo { font-size: 20px; font-weight: 800; letter-spacing: 0.5px; color: #38bdf8; }
+    .backend-pill {
+      font-size: 11px; padding: 3px 9px; border-radius: 999px; font-weight: 600;
+      background: rgba(234, 179, 8, 0.18); color: #facc15; border: 1px solid rgba(234, 179, 8, 0.4);
+    }
+    .backend-pill.online {
+      background: rgba(34, 197, 94, 0.18); color: #4ade80; border-color: rgba(34, 197, 94, 0.4);
+    }
+
+    .section-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.8px; color: #94a3b8; font-weight: 700; }
+
+    .metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .metric-card {
+      background: rgba(30, 41, 59, 0.75); border: 1px solid rgba(71, 85, 105, 0.4);
+      border-radius: 10px; padding: 8px; text-align: center;
+    }
+    .metric-val { font-size: 17px; font-weight: 800; }
+    .metric-name { font-size: 11px; color: #94a3b8; }
+
+    select, input[type="text"] {
+      width: 100%; background: rgba(30, 41, 59, 0.95); border: 1px solid #334155;
+      color: #f8fafc; padding: 9px 11px; border-radius: 9px; font-size: 13px; outline: none;
+    }
+    select:focus, input[type="text"]:focus { border-color: #38bdf8; }
+
+    .tariffs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+    .t-btn {
+      background: rgba(30, 41, 59, 0.85); border: 1px solid #334155; color: #cbd5e1;
+      padding: 8px 4px; border-radius: 9px; font-size: 12px; cursor: pointer; text-align: center;
+    }
+    .t-btn.active { border-color: #38bdf8; background: rgba(56, 189, 248, 0.22); color: #fff; font-weight: 700; }
+
+    .price-row {
+      display: flex; justify-content: space-between; align-items: center;
+      background: rgba(30, 41, 59, 0.9); padding: 10px 12px; border-radius: 10px;
+    }
+    .price-num { font-size: 20px; font-weight: 800; color: #4ade80; }
+    .step-btn {
+      background: #334155; border: none; color: #fff; width: 30px; height: 30px;
+      border-radius: 7px; font-weight: 700; cursor: pointer;
+    }
+
+    .order-btn {
+      width: 100%; padding: 12px; border: none; border-radius: 10px;
+      background: linear-gradient(135deg, #0284c7, #2563eb); color: #fff;
+      font-weight: 700; font-size: 14px; cursor: pointer; transition: 0.2s;
+    }
+    .order-btn:hover { filter: brightness(1.1); }
+    .order-btn:disabled { background: #334155; color: #64748b; cursor: not-allowed; }
+
+    .log {
+      font-size: 12px; color: #cbd5e1; max-height: 105px; overflow-y: auto;
+      display: flex; flex-direction: column; gap: 5px; border-top: 1px solid #1e293b; padding-top: 8px;
+    }
+    .log-item { border-left: 2px solid #38bdf8; padding-left: 8px; }
+
+    .maplibregl-popup { z-index: 25 !important; }
+    .maplibregl-popup-content {
+      background: #0f172a !important;
+      color: #f8fafc !important;
+      border: 1px solid #38bdf8 !important;
+      border-radius: 12px !important;
+      padding: 12px 14px !important;
+      box-shadow: 0 14px 32px rgba(0, 0, 0, 0.88) !important;
+      font-size: 12px !important;
+      line-height: 1.5 !important;
+      min-width: 220px;
+    }
+    .maplibregl-popup-tip {
+      border-top-color: #38bdf8 !important;
+      border-bottom-color: #38bdf8 !important;
+    }
+    .maplibregl-popup-close-button {
+      color: #cbd5e1 !important;
+      font-size: 16px !important;
+      padding: 4px 8px !important;
+    }
+    .popup-title { font-weight: 800; font-size: 13px; color: #38bdf8; margin-bottom: 4px; }
+    .popup-plate {
+      display: inline-block; background: #1e293b; border: 1px solid #475569;
+      padding: 1px 6px; border-radius: 4px; font-family: monospace; font-size: 11px;
+      color: #f8fafc; margin-bottom: 6px;
+    }
+    .popup-row { color: #e2e8f0; }
+    .popup-muted { color: #94a3b8; font-size: 11px; margin-top: 4px; }
+  </style>
+</head>
+<body>
+
+  <div id="map"></div>
+
+  <div class="hud-top-right">
+    <button class="chip-btn active" id="btn-3d">🏙️ 3D Здания</button>
+    <button class="chip-btn active" id="btn-stealth">👻 Невидимки (Радар)</button>
+    <button class="chip-btn" id="btn-surge">🔥 Зоны спроса</button>
+  </div>
+
+  <div class="hud-left">
+    <div class="header">
+      <div class="logo">TULPAR 3D • BISHKEK</div>
+      <div class="backend-pill" id="api-status">Road Engine</div>
+    </div>
+
+    <div class="metrics">
+      <div class="metric-card"><div class="metric-val" style="color:#4ade80" id="cnt-free">0</div><div class="metric-name">Свободны</div></div>
+      <div class="metric-card"><div class="metric-val" style="color:#c084fc" id="cnt-stealth">0</div><div class="metric-name">Невидимки</div></div>
+      <div class="metric-card"><div class="metric-val" style="color:#94a3b8" id="cnt-busy">0</div><div class="metric-name">В пути</div></div>
+    </div>
+
+    <div class="section-label">Маршрут по дорогам Бишкека</div>
+    <select id="sel-a"></select>
+    <select id="sel-b"></select>
+    <input type="text" id="micro-pin" placeholder="Микро-адрес: шлагбаум / заезд со двора..." />
+
+    <div class="tariffs">
+      <div class="t-btn active" data-t="ECONOM" data-m="1">🚕 Эконом</div>
+      <div class="t-btn" data-t="FEMALE" data-m="1.15">👩 Женский</div>
+      <div class="t-btn" data-t="B2B_BATCH" data-m="1.25">📦 B2B Батч</div>
+    </div>
+
+    <div class="price-row">
+      <div>
+        <div style="font-size:11px; color:#94a3b8;" id="route-meta">Расчет маршрута...</div>
+        <div class="price-num"><span id="price-val">180</span> сом</div>
+      </div>
+      <div style="display:flex; gap:6px;">
+        <button class="step-btn" id="p-down">-10</button>
+        <button class="step-btn" id="p-up">+10</button>
+      </div>
+    </div>
+
+    <button class="order-btn" id="btn-book">Заказать ближайшее такси</button>
+    <div style="font-size:11px; color:#94a3b8;">ЛКМ — Точка А • ПКМ — Точка Б • ПКМ + мышь — вращать 3D</div>
+
+    <div class="log" id="sys-log"></div>
+  </div>
+
+  <script>
+    const API_BASE = "http://localhost:8080/api/v1";
+    let isBackendOnline = false;
+    let showStealth = true;
+    let is3D = true;
+    let showSurge = false;
+    let mapReady = false;
+    let busyOrder = false;
+
+    const STATUS_LABELS = {
+      FREE: "Свободен (на линии)",
+      STEALTH: "Невидимка (по пути домой)",
+      BUSY: "Выполняет заказ"
+    };
+
+    const TARIFF_LABELS = {
+      ECONOM: "Эконом",
+      FEMALE: "Женский тариф",
+      B2B_BATCH: "B2B Батч-доставка"
+    };
+
+    const LOCATIONS = [
+      { name: "Пл. Ала-Тоо / пр. Чуй", lng: 74.6037, lat: 42.8764 },
+      { name: "АУЦА (Асанбай)", lng: 74.6275, lat: 42.8132 },
+      { name: "МУА (Тунгуч)", lng: 74.6811, lat: 42.8556 },
+      { name: "Asia Mall (пр. Айтматова)", lng: 74.5852, lat: 42.8559 },
+      { name: "Ошский базар", lng: 74.5691, lat: 42.8742 },
+      { name: "Жилмассив Арча-Бешик", lng: 74.5420, lat: 42.8260 }
+    ];
+
+    // Реальные дорожные коридоры Бишкека для реалистичного патрулирования машин по улицам
+    const PATROL_CORRIDORS = [
+      [[74.5691, 42.8742], [74.6037, 42.8764], [74.6380, 42.8758]], // Пр. Чуй (Запад - Восток)
+      [[74.5852, 42.8820], [74.5852, 42.8559], [74.5865, 42.8260]], // Пр. Ч. Айтматова (Север - Юг)
+      [[74.6085, 42.8790], [74.6095, 42.8480], [74.6110, 42.8180]], // Ул. Байтик Баатыра / Абдрахманова
+      [[74.5620, 42.8240], [74.6050, 42.8225], [74.6350, 42.8150]], // Южная магистраль (Токомбаева)
+      [[74.5720, 42.8455], [74.6090, 42.8452], [74.6420, 42.8445]], // Ул. Ахунбаева
+      [[74.6180, 42.8680], [74.6520, 42.8620], [74.6811, 42.8556]], // Направление Тунгуч / Горького
+      [[74.5960, 42.8650], [74.6150, 42.8580], [74.6275, 42.8350]]  // Центр -> Орто-Сай
+    ];
+
+    let pointA = { lng: LOCATIONS[0].lng, lat: LOCATIONS[0].lat };
+    let pointB = { lng: LOCATIONS[1].lng, lat: LOCATIONS[1].lat };
+    let currentPrice = 180;
+    let tariffMult = 1;
+    let selectedTariff = "ECONOM";
+    let mainRouteCoords = [];
+
+    let drivers = [
+      { id: 1, name: "Азамат • Camry 70", plate: "01KG 777 AAA", rating: 4.96, tariff: "ECONOM", visibilityStatus: "FREE", lat: 42.8764, lng: 74.5950, corridorIdx: 0 },
+      { id: 2, name: "Бектур • Hyundai Sonata", plate: "01KG 412 BISH", rating: 4.89, tariff: "ECONOM", visibilityStatus: "FREE", lat: 42.8620, lng: 74.6095, corridorIdx: 2 },
+      { id: 3, name: "Айгуль • Kia K5", plate: "01KG 808 LADY", rating: 5.00, tariff: "FEMALE", visibilityStatus: "FREE", lat: 42.8640, lng: 74.5852, corridorIdx: 1 },
+      { id: 4, name: "Данияр • Honda Fit", plate: "01KG 305 BOX", rating: 4.92, tariff: "B2B_BATCH", visibilityStatus: "FREE", lat: 42.8452, lng: 74.5980, corridorIdx: 4 },
+      { id: 5, name: "Руслан • Toyota Prius", plate: "01KG 102 GHO", rating: 4.94, tariff: "ECONOM", visibilityStatus: "STEALTH", lat: 42.8225, lng: 74.5950, corridorIdx: 3 },
+      { id: 6, name: "Жылдыз • Lexus RX350", plate: "01KG 909 FAM", rating: 4.99, tariff: "FEMALE", visibilityStatus: "STEALTH", lat: 42.8620, lng: 74.6450, corridorIdx: 5 },
+      { id: 7, name: "Тимур • Kia Optima", plate: "01KG 620 BUS", rating: 4.83, tariff: "ECONOM", visibilityStatus: "BUSY", lat: 42.8580, lng: 74.6150, corridorIdx: 6 }
+    ].map(d => ({
+      ...d,
+      renderLat: d.lat,
+      renderLng: d.lng,
+      heading: 0,
+      speedKmh: 38,
+      path: [],
+      pathIndex: 0,
+      segProgress: 0,
+      tripStage: null // null | 'PICKUP' | 'DROPOFF'
+    }));
+
+    const selA = document.getElementById('sel-a');
+    const selB = document.getElementById('sel-b');
+    LOCATIONS.forEach((l, i) => {
+      selA.add(new Option(l.name, i));
+      selB.add(new Option(l.name, i));
+    });
+    selB.selectedIndex = 1;
+
+    const map = new maplibregl.Map({
+      container: 'map',
+      style: 'https://tiles.openfreemap.org/styles/dark',
+      center: [74.6037, 42.8650],
+      zoom: 13.8,
+      pitch: 45,
+      bearing: -12,
+      antialias: true
+    });
+
+    map.addControl(new maplibregl.NavigationControl(), 'bottom-right');
+
+    // Геодезический расчет азимута (угла поворота машины носом по ходу дороги)
+    function computeBearing(lng1, lat1, lng2, lat2) {
+      const toRad = deg => deg * Math.PI / 180;
+      const toDeg = rad => rad * 180 / Math.PI;
+      const dLon = toRad(lng2 - lng1);
+      const y = Math.sin(dLon) * Math.cos(toRad(lat2));
+      const x = Math.cos(toRad(lat1)) * Math.sin(toRad(lat2)) -
+                Math.sin(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.cos(dLon);
+      return (toDeg(Math.atan2(y, x)) + 360) % 360;
+    }
+
+    function haversineMeters(lng1, lat1, lng2, lat2) {
+      const R = 6371000;
+      const toRad = d => d * Math.PI / 180;
+      const dLat = toRad(lat2 - lat1);
+      const dLon = toRad(lng2 - lng1);
+      const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    // Детализированная векторная модель автомобиля (вид сверху, нос смотрит вверх = 0°)
+    function createCarSprite({ bodyColor, roofColor, accentColor, isStealth = false, isCargo = false, hasTaxiSign = true }) {
+      const w = 64, h = 112;
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+
+      ctx.save();
+      if (isStealth) ctx.globalAlpha = 0.72;
+
+      // 1. Световой конус фар спереди
+      const beamGrad = ctx.createLinearGradient(w / 2, 18, w / 2, 0);
+      beamGrad.addColorStop(0, 'rgba(254, 249, 195, 0.55)');
+      beamGrad.addColorStop(1, 'rgba(254, 249, 195, 0)');
+      ctx.fillStyle = beamGrad;
+      ctx.beginPath();
+      ctx.moveTo(19, 18);
+      ctx.lineTo(10, 2);
+      ctx.lineTo(54, 2);
+      ctx.lineTo(45, 18);
+      ctx.closePath();
+      ctx.fill();
+
+      // 2. Мягкая тень под кузовом
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+      ctx.beginPath();
+      ctx.roundRect(13, 17, 38, 82, 12);
+      ctx.fill();
+
+      // 3. Боковые зеркала заднего вида
+      ctx.fillStyle = bodyColor;
+      ctx.beginPath();
+      ctx.roundRect(9, 36, 6, 9, 3);
+      ctx.roundRect(49, 36, 6, 9, 3);
+      ctx.fill();
+
+      // 4. Основной кузов автомобиля
+      ctx.fillStyle = bodyColor;
+      ctx.strokeStyle = isStealth ? '#e9d5ff' : '#0f172a';
+      ctx.lineWidth = 2.2;
+      if (isStealth) ctx.setLineDash([5, 3]);
+      ctx.beginPath();
+      ctx.roundRect(14, 15, 36, 80, 11);
+      ctx.fill();
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // 5. Капот (рельефные линии)
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.28)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(21, 19);
+      ctx.lineTo(23, 33);
+      ctx.moveTo(43, 19);
+      ctx.lineTo(41, 33);
+      ctx.stroke();
+
+      // 6. Лобовое стекло
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath();
+      ctx.moveTo(19, 34);
+      ctx.lineTo(45, 34);
+      ctx.lineTo(43, 46);
+      ctx.lineTo(21, 46);
+      ctx.closePath();
+      ctx.fill();
+
+      // Блик на лобовом стекле
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(22, 37);
+      ctx.lineTo(34, 37);
+      ctx.stroke();
+
+      // 7. Крыша или грузовой отсек B2B
+      if (isCargo) {
+        ctx.fillStyle = roofColor;
+        ctx.beginPath();
+        ctx.roundRect(18, 47, 28, 38, 5);
+        ctx.fill();
+        // Полосы курьерского бокса
+        ctx.strokeStyle = accentColor;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(23, 53); ctx.lineTo(41, 53);
+        ctx.moveTo(23, 66); ctx.lineTo(41, 66);
+        ctx.moveTo(23, 79); ctx.lineTo(41, 79);
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = roofColor;
+        ctx.beginPath();
+        ctx.roundRect(20, 47, 24, 28, 6);
+        ctx.fill();
+
+        // Заднее стекло
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.moveTo(21, 76);
+        ctx.lineTo(43, 76);
+        ctx.lineTo(44, 85);
+        ctx.lineTo(20, 85);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // 8. Шашечка / плафон такси на крыше
+      if (hasTaxiSign && !isCargo) {
+        ctx.fillStyle = accentColor;
+        ctx.beginPath();
+        ctx.roundRect(25, 57, 14, 7, 2.5);
+        ctx.fill();
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
+
+      // 9. Передние LED-фары
+      ctx.fillStyle = '#fef08a';
+      ctx.beginPath();
+      ctx.roundRect(17, 15, 7, 3.5, 1.5);
+      ctx.roundRect(40, 15, 7, 3.5, 1.5);
+      ctx.fill();
+
+      // 10. Задние стоп-сигналы
+      ctx.fillStyle = '#ef4444';
+      ctx.beginPath();
+      ctx.roundRect(17, 91.5, 8, 3, 1.5);
+      ctx.roundRect(39, 91.5, 8, 3, 1.5);
+      ctx.fill();
+
+      ctx.restore();
+      return ctx.getImageData(0, 0, w, h);
+    }
+
+    // Маркеры точек А и Б (геолокационный пин с буквой)
+    function createPinSprite(bgColor, letter) {
+      const size = 72;
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext('2d');
+      const cx = size / 2, cy = size / 2, r = 24;
+
+      ctx.beginPath();
+      ctx.arc(cx, cy + 2, r, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(0,0,0,0.5)';
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fillStyle = bgColor;
+      ctx.fill();
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = '#ffffff';
+      ctx.stroke();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '900 24px Inter, Arial, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(letter, cx, cy + 1);
+
+      return ctx.getImageData(0, 0, size, size);
+    }
+
+    function getCarSpriteKey(d) {
+      if (d.visibilityStatus === 'STEALTH') return 'car-stealth';
+      if (d.visibilityStatus === 'BUSY') return 'car-busy';
+      if (d.tariff === 'FEMALE') return 'car-female';
+      if (d.tariff === 'B2B_BATCH') return 'car-b2b';
+      return 'car-econom';
+    }
+
+    function updateCounters() {
+      let free = 0, stealth = 0, busy = 0;
+      drivers.forEach(d => {
+        if (d.visibilityStatus === 'FREE') free++;
+        else if (d.visibilityStatus === 'STEALTH') stealth++;
+        else if (d.visibilityStatus === 'BUSY') busy++;
+      });
+      document.getElementById('cnt-free').textContent = free;
+      document.getElementById('cnt-stealth').textContent = stealth;
+      document.getElementById('cnt-busy').textContent = busy;
+    }
+
+    function getDriversGeoJson() {
+      return {
+        type: 'FeatureCollection',
+        features: drivers
+          .filter(d => !(d.visibilityStatus === 'STEALTH' && !showStealth))
+          .map(d => ({
+            type: 'Feature',
+            geometry: { type: 'Point', coordinates: [d.renderLng, d.renderLat] },
+            properties: {
+              id: d.id,
+              name: d.name,
+              plate: d.plate || '01KG 777 VIP',
+              rating: d.rating || 4.95,
+              speedKmh: Math.round(d.speedKmh),
+              tariff: d.tariff,
+              visibilityStatus: d.visibilityStatus,
+              heading: d.heading,
+              sprite: getCarSpriteKey(d)
+            }
+          }))
+      };
+    }
+
+    function getEndpointsGeoJson() {
+      return {
+        type: 'FeatureCollection',
+        features: [
+          { type: 'Feature', geometry: { type: 'Point', coordinates: [pointA.lng, pointA.lat] }, properties: { sprite: 'pin-a' } },
+          { type: 'Feature', geometry: { type: 'Point', coordinates: [pointB.lng, pointB.lat] }, properties: { sprite: 'pin-b' } }
+        ]
+      };
+    }
+
+    function syncWebGLData() {
+      updateCounters();
+      if (!mapReady) return;
+      const dSrc = map.getSource('drivers-src');
+      if (dSrc) dSrc.setData(getDriversGeoJson());
+      const eSrc = map.getSource('endpoints-src');
+      if (eSrc) eSrc.setData(getEndpointsGeoJson());
+    }
+
+    // Загрузка реального маршрута по улицам Бишкека через OSRM
+    async function fetchRoadPath(coordsList) {
+      const coordStr = coordsList.map(c => `${c[0]},${c[1]}`).join(';');
+      const url = `https://router.project-osrm.org/route/v1/driving/${coordStr}?overview=full&geometries=geojson`;
+      const res = await fetch(url);
+      const data = await res.json();
+      if (data.routes && data.routes.length > 0) {
+        return data.routes[0];
+      }
+      return null;
+    }
+
+    // Инициализируем патрульные маршруты по настоящим дорогам для каждой свободной машины
+    async function initPatrolPaths() {
+      for (const d of drivers) {
+        if (d.tripStage) continue;
+        const corridor = PATROL_CORRIDORS[d.corridorIdx % PATROL_CORRIDORS.length];
+        const forward = Math.random() > 0.5 ? corridor : [...corridor].reverse();
+        const roundTrip = [...forward, ...[...forward].reverse().slice(1)];
+        try {
+          const route = await fetchRoadPath(roundTrip);
+          if (route && route.geometry.coordinates.length > 2) {
+            d.path = route.geometry.coordinates;
+            // Ставим машину на случайную точку вдоль её улицы
+            const startIdx = Math.floor(Math.random() * (d.path.length - 2));
+            d.pathIndex = startIdx;
+            d.segProgress = 0;
+            d.renderLng = d.path[startIdx][0];
+            d.renderLat = d.path[startIdx][1];
+            d.heading = computeBearing(
+              d.path[startIdx][0], d.path[startIdx][1],
+              d.path[startIdx + 1][0], d.path[startIdx + 1][1]
+            );
+          }
+        } catch (_) {}
+      }
+      syncWebGLData();
+    }
+
+    map.on('load', () => {
+      // Регистрируем детализированные 3D-подобные спрайты автомобилей
+      map.addImage('car-econom', createCarSprite({
+        bodyColor: '#f8fafc', roofColor: '#e2e8f0', accentColor: '#facc15', hasTaxiSign: true
+      }), { pixelRatio: 2 });
+
+      map.addImage('car-female', createCarSprite({
+        bodyColor: '#f472b6', roofColor: '#fbcfe8', accentColor: '#ffffff', hasTaxiSign: true
+      }), { pixelRatio: 2 });
+
+      map.addImage('car-b2b', createCarSprite({
+        bodyColor: '#0ea5e9', roofColor: '#38bdf8', accentColor: '#fef08a', isCargo: true, hasTaxiSign: false
+      }), { pixelRatio: 2 });
+
+      map.addImage('car-stealth', createCarSprite({
+        bodyColor: '#9333ea', roofColor: '#a855f7', accentColor: '#e9d5ff', isStealth: true, hasTaxiSign: false
+      }), { pixelRatio: 2 });
+
+      map.addImage('car-busy', createCarSprite({
+        bodyColor: '#64748b', roofColor: '#475569', accentColor: '#94a3b8', hasTaxiSign: false
+      }), { pixelRatio: 2 });
+
+      map.addImage('pin-a', createPinSprite('#16a34a', 'А'), { pixelRatio: 2 });
+      map.addImage('pin-b', createPinSprite('#e11d48', 'Б'), { pixelRatio: 2 });
+
+      const layers = map.getStyle().layers;
+      const labelLayerId = layers.find(l => l.type === 'symbol' && l.layout['text-field'])?.id;
+
+      if (map.getSource('openmaptiles')) {
+        map.addLayer({
+          'id': '3d-buildings',
+          'source': 'openmaptiles',
+          'source-layer': 'building',
+          'type': 'fill-extrusion',
+          'minzoom': 13,
+          'paint': {
+            'fill-extrusion-color': '#1e293b',
+            'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 12],
+            'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
+            'fill-extrusion-opacity': 0.85
+          }
+        }, labelLayerId);
+      }
+
+      map.addSource('surge-zones', {
+        type: 'geojson',
+        data: {
+          type: 'FeatureCollection',
+          features: [
+            { type: 'Feature', geometry: { type: 'Point', coordinates: [74.6037, 42.8764] } },
+            { type: 'Feature', geometry: { type: 'Point', coordinates: [74.5691, 42.8742] } },
+            { type: 'Feature', geometry: { type: 'Point', coordinates: [74.6275, 42.8132] } }
+          ]
+        }
+      });
+
+      map.addLayer({
+        id: 'surge-circles',
+        type: 'circle',
+        source: 'surge-zones',
+        layout: { visibility: 'none' },
+        paint: {
+          'circle-radius': ['interpolate', ['exponential', 2], ['zoom'], 11, 14, 14, 110, 16, 440],
+          'circle-color': '#f43f5e',
+          'circle-opacity': 0.22,
+          'circle-stroke-width': 2,
+          'circle-stroke-color': '#fb7185'
+        }
+      });
+
+      // Линия подачи такси к клиенту (пунктирная зеленая)
+      map.addSource('pickup-route', {
+        type: 'geojson',
+        data: { type: 'FeatureCollection', features: [] }
+      });
+      map.addLayer({
+        id: 'pickup-line',
+        type: 'line',
+        source: 'pickup-route',
+        paint: { 'line-color': '#4ade80', 'line-width': 4, 'line-dasharray': [2, 2], 'line-opacity': 0.85 }
+      });
+
+      // Основной маршрут поездки А -> Б
+      map.addSource('route', {
+        type: 'geojson',
+        data: { type: 'FeatureCollection', features: [] }
+      });
+      map.addLayer({
+        id: 'route-line',
+        type: 'line',
+        source: 'route',
+        paint: { 'line-color': '#38bdf8', 'line-width': 6, 'line-opacity': 0.9 }
+      });
+
+      // Точки А и Б
+      map.addSource('endpoints-src', { type: 'geojson', data: getEndpointsGeoJson() });
+      map.addLayer({
+        id: 'endpoints-layer',
+        type: 'symbol',
+        source: 'endpoints-src',
+        layout: {
+          'icon-image': ['get', 'sprite'],
+          'icon-size': 0.95,
+          'icon-allow-overlap': true,
+          'icon-ignore-placement': true,
+          'icon-pitch-alignment': 'viewport',
+          'icon-rotation-alignment': 'viewport'
+        }
+      });
+
+      // Модели автомобилей с поворотом по направлению дороги ('icon-rotate': ['get', 'heading'])
+      map.addSource('drivers-src', { type: 'geojson', data: getDriversGeoJson() });
+      map.addLayer({
+        id: 'drivers-layer',
+        type: 'symbol',
+        source: 'drivers-src',
+        layout: {
+          'icon-image': ['get', 'sprite'],
+          'icon-size': ['interpolate', ['linear'], ['zoom'], 11, 0.55, 14, 0.88, 17, 1.15],
+          'icon-rotate': ['get', 'heading'],
+          'icon-rotation-alignment': 'map',
+          'icon-pitch-alignment': 'map',
+          'icon-allow-overlap': true,
+          'icon-ignore-placement': true
+        }
+      });
+
+      map.on('click', 'drivers-layer', (e) => {
+        const f = e.features?.[0];
+        if (!f) return;
+        const p = f.properties;
+        const coords = f.geometry.coordinates.slice();
+        const stText = STATUS_LABELS[p.visibilityStatus] || p.visibilityStatus;
+        const trText = TARIFF_LABELS[p.tariff] || p.tariff;
+        const distToA = haversineMeters(coords[0], coords[1], pointA.lng, pointA.lat);
+        const etaMin = Math.max(1, Math.round((distToA * 1.3) / 550));
+
+        new maplibregl.Popup({ offset: 18 })
+          .setLngLat(coords)
+          .setHTML(`
+            <div class="popup-title">${p.name} • ⭐ ${p.rating}</div>
+            <div class="popup-plate">${p.plate}</div>
+            <div class="popup-row">Статус: <b>${stText}</b></div>
+            <div class="popup-row">Тариф: <b>${trText}</b></div>
+            <div class="popup-row">Скорость: <b>${p.speedKmh} км/ч</b> • Подача: <b>~${etaMin} мин</b></div>
+          `)
+          .addTo(map);
+      });
+
+      map.on('mouseenter', 'drivers-layer', () => { map.getCanvas().style.cursor = 'pointer'; });
+      map.on('mouseleave', 'drivers-layer', () => { map.getCanvas().style.cursor = ''; });
+
+      mapReady = true;
+      syncWebGLData();
+      buildRoute();
+      initPatrolPaths();
+    });
+
+    // Физический движок движения машин строго по сегментам дорог с учетом скорости и плавного поворота руля
+    let lastFrameTime = performance.now();
+
+    function roadPhysicsLoop(now) {
+      const dt = Math.min(0.05, (now - lastFrameTime) / 1000);
+      lastFrameTime = now;
+
+      let updated = false;
+
+      drivers.forEach(d => {
+        if (!d.path || d.path.length < 2) return;
+
+        const p1 = d.path[d.pathIndex];
+        const p2 = d.path[d.pathIndex + 1];
+        if (!p1 || !p2) return;
+
+        const segLenMeters = Math.max(1, haversineMeters(p1[0], p1[1], p2[0], p2[1]));
+        const targetHeading = computeBearing(p1[0], p1[1], p2[0], p2[1]);
+
+        // Плавный поворот кузова (интерполяция угла через кратчайшую дугу)
+        let diff = ((targetHeading - d.heading + 540) % 360) - 180;
+        d.heading = (d.heading + diff * Math.min(1, dt * 10) + 360) % 360;
+
+        // Сбавляем скорость на крутых поворотах (> 35°) для реализма
+        const isTurn = Math.abs(diff) > 35;
+        const baseSpeed = d.tripStage ? 52 : (d.visibilityStatus === 'STEALTH' ? 42 : 34);
+        d.speedKmh = isTurn ? Math.max(18, baseSpeed * 0.55) : baseSpeed;
+
+        const metersPerSec = (d.speedKmh * 1000) / 3600;
+        d.segProgress += (metersPerSec * dt) / segLenMeters;
+
+        while (d.segProgress >= 1) {
+          d.segProgress -= 1;
+          d.pathIndex++;
+
+          if (d.pathIndex >= d.path.length - 1) {
+            if (d.tripStage === 'PICKUP') {
+              // Машина доехала до клиента в Точке А -> начинаем поездку до Б
+              d.tripStage = 'DROPOFF';
+              d.path = mainRouteCoords;
+              d.pathIndex = 0;
+              d.segProgress = 0;
+              if (map.getSource('pickup-route')) {
+                map.getSource('pickup-route').setData({ type: 'FeatureCollection', features: [] });
+              }
+              log(`🚕 <b>${d.name}</b> подан к Точке А! Поехали к Точке Б.`);
+              break;
+            } else if (d.tripStage === 'DROPOFF') {
+              // Заказ завершен в Точке Б
+              d.tripStage = null;
+              d.visibilityStatus = 'FREE';
+              d.renderLng = pointB.lng;
+              d.renderLat = pointB.lat;
+              busyOrder = false;
+
+              const btn = document.getElementById('btn-book');
+              btn.disabled = false;
+              btn.textContent = "Заказать ближайшее такси";
+              log(`🏁 Поездка завершена! Оплата <b>${currentPrice} сом</b>.`);
+
+              if (isBackendOnline) {
+                fetch(`${API_BASE}/orders/complete/${d.id}`, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ lat: pointB.lat, lng: pointB.lng })
+                }).catch(() => {});
+              }
+
+              // Строим новый патрульный маршрут от Точки Б
+              fetchRoadPath([[pointB.lng, pointB.lat], [74.6037, 42.8764], [pointB.lng, pointB.lat]])
+                .then(r => { if (r) { d.path = r.geometry.coordinates; d.pathIndex = 0; d.segProgress = 0; } });
+              break;
+            } else {
+              // Патрулирование по кругу
+              d.pathIndex = 0;
+            }
+          }
+        }
+
+        const cur1 = d.path[d.pathIndex];
+        const cur2 = d.path[d.pathIndex + 1];
+        if (cur1 && cur2) {
+          d.renderLng = cur1[0] + (cur2[0] - cur1[0]) * d.segProgress;
+          d.renderLat = cur1[1] + (cur2[1] - cur1[1]) * d.segProgress;
+          updated = true;
+        }
+      });
+
+      if (updated && mapReady && map.getSource('drivers-src')) {
+        map.getSource('drivers-src').setData(getDriversGeoJson());
+        updateCounters();
+      }
+
+      requestAnimationFrame(roadPhysicsLoop);
+    }
+    requestAnimationFrame(roadPhysicsLoop);
+
+    async function checkBackend() {
+      try {
+        const res = await fetch(`${API_BASE}/health`);
+        if (res.ok && !isBackendOnline) {
+          isBackendOnline = true;
+          const pill = document.getElementById('api-status');
+          pill.textContent = "Java API Online";
+          pill.classList.add('online');
+          log("Синхронизировано с Java Spring Boot Backend (:8080)");
+        }
+      } catch (_) {}
+    }
+    checkBackend();
+    setInterval(checkBackend, 5000);
+
+    async function buildRoute() {
+      syncWebGLData();
+      const route = await fetchRoadPath([[pointA.lng, pointA.lat], [pointB.lng, pointB.lat]]);
+      if (!route) return;
+
+      mainRouteCoords = route.geometry.coordinates;
+      const km = (route.distance / 1000).toFixed(1);
+      const mins = Math.max(3, Math.round(route.duration / 60));
+
+      currentPrice = Math.round((70 + km * 18) * tariffMult / 10) * 10;
+      document.getElementById('price-val').textContent = currentPrice;
+      document.getElementById('route-meta').textContent = `${km} км • ~${mins} мин (по дорогам)`;
+
+      if (mapReady && map.getSource('route')) {
+        map.getSource('route').setData({ type: 'Feature', geometry: route.geometry });
+      }
+    }
+
+    function log(msg) {
+      const box = document.getElementById('sys-log');
+      const div = document.createElement('div');
+      div.className = 'log-item';
+      div.innerHTML = msg;
+      box.prepend(div);
+    }
+
+    document.getElementById('btn-book').addEventListener('click', async () => {
+      if (busyOrder) return;
+
+      // Ищем ближайшего свободного видимого водителя по нужному тарифу
+      let assigned = null;
+      let minD = Infinity;
+      drivers.forEach(d => {
+        if (d.visibilityStatus !== 'FREE') return;
+        if (selectedTariff !== 'ECONOM' && d.tariff !== selectedTariff) return;
+        const dist = haversineMeters(d.renderLng, d.renderLat, pointA.lng, pointA.lat);
+        if (dist < minD) { minD = dist; assigned = d; }
+      });
+
+      if (!assigned) {
+        log("⚠️ Нет свободных видимых машин по тарифу " + (TARIFF_LABELS[selectedTariff] || selectedTariff));
+        return;
+      }
+
+      if (isBackendOnline) {
+        fetch(`${API_BASE}/orders`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            pickupLat: pointA.lat, pickupLng: pointA.lng,
+            dropoffLat: pointB.lat, dropoffLng: pointB.lng,
+            microAddressNote: document.getElementById('micro-pin').value,
+            tariff: selectedTariff, price: currentPrice
+          })
+        }).catch(() => {});
+      }
+
+      // Строим реальный маршрут подачи от текущей улицы водителя до Точки А
+      const pickupRoute = await fetchRoadPath([[assigned.renderLng, assigned.renderLat], [pointA.lng, pointA.lat]]);
+      if (!pickupRoute) return;
+
+      busyOrder = true;
+      assigned.visibilityStatus = 'BUSY';
+      assigned.tripStage = 'PICKUP';
+      assigned.path = pickupRoute.geometry.coordinates;
+      assigned.pathIndex = 0;
+      assigned.segProgress = 0;
+
+      if (mapReady && map.getSource('pickup-route')) {
+        map.getSource('pickup-route').setData({ type: 'Feature', geometry: pickupRoute.geometry });
+      }
+
+      const pickupMin = Math.max(1, Math.round(pickupRoute.duration / 60));
+      const btn = document.getElementById('btn-book');
+      btn.disabled = true;
+      btn.textContent = `Подача: ${assigned.name} (~${pickupMin} мин)...`;
+
+      log(`✅ Назначен <b>${assigned.name}</b> (${assigned.plate}) за <b>${currentPrice} сом</b> • подача ~${pickupMin} мин.`);
+      const pin = document.getElementById('micro-pin').value;
+      if (pin) log(`📍 Микро-адрес: «${pin}»`);
+    });
+
+    selA.addEventListener('change', e => { pointA = { ...LOCATIONS[e.target.value] }; buildRoute(); });
+    selB.addEventListener('change', e => { pointB = { ...LOCATIONS[e.target.value] }; buildRoute(); });
+    document.getElementById('p-up').addEventListener('click', () => { currentPrice += 10; document.getElementById('price-val').textContent = currentPrice; });
+    document.getElementById('p-down').addEventListener('click', () => { if (currentPrice > 80) { currentPrice -= 10; document.getElementById('price-val').textContent = currentPrice; } });
+
+    document.querySelectorAll('.t-btn').forEach(b => b.addEventListener('click', () => {
+      document.querySelectorAll('.t-btn').forEach(x => x.classList.remove('active'));
+      b.classList.add('active');
+      selectedTariff = b.dataset.t;
+      tariffMult = parseFloat(b.dataset.m);
+      buildRoute();
+    }));
+
+    document.getElementById('btn-3d').addEventListener('click', function() {
+      is3D = !is3D;
+      this.classList.toggle('active', is3D);
+      map.easeTo({ pitch: is3D ? 45 : 0, duration: 500 });
+    });
+
+    document.getElementById('btn-stealth').addEventListener('click', function() {
+      showStealth = !showStealth;
+      this.classList.toggle('active', showStealth);
+      syncWebGLData();
+    });
+
+    document.getElementById('btn-surge').addEventListener('click', function() {
+      showSurge = !showSurge;
+      this.classList.toggle('active', showSurge);
+      if (map.getLayer('surge-circles')) {
+        map.setLayoutProperty('surge-circles', 'visibility', showSurge ? 'visible' : 'none');
+      }
+    });
+
+    map.on('click', (e) => {
+      if (mapReady && map.getLayer('drivers-layer')) {
+        const hit = map.queryRenderedFeatures(e.point, { layers: ['drivers-layer'] });
+        if (hit && hit.length > 0) return;
+      }
+      pointA = { lng: e.lngLat.lng, lat: e.lngLat.lat };
+      buildRoute();
+    });
+
+    map.on('contextmenu', e => { pointB = { lng: e.lngLat.lng, lat: e.lngLat.lat }; buildRoute(); });
+
+    updateCounters();
+    log("Загружены 3D-модельки автомобилей и дорожная физика Бишкека.");
+  </script>
+</body>
+</html>

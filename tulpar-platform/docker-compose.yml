@@ -1,0 +1,46 @@
+version: '3.9'
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: tulpar-db
+    environment:
+      POSTGRES_DB: tulpardb
+      POSTGRES_USER: tulpar
+      POSTGRES_PASSWORD: tulpar_secret_password
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tulpar -d tulpardb"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  backend-java:
+    build: ./backend-java
+    container_name: tulpar-backend
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/tulpardb
+      SPRING_DATASOURCE_USERNAME: tulpar
+      SPRING_DATASOURCE_PASSWORD: tulpar_secret_password
+      ML_SERVICE_URL: http://ml-simulator:8000
+    ports:
+      - "8080:8080"
+
+  ml-simulator:
+    build: ./ml-simulator-python
+    container_name: tulpar-ml-sim
+    depends_on:
+      - backend-java
+    environment:
+      BACKEND_API_URL: http://backend-java:8080/api/v1
+    ports:
+      - "8000:8000"
+
+volumes:
+  pgdata:

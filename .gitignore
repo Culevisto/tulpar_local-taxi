@@ -1,0 +1,12 @@
+
+*.class
+*.jar
+target/
+build/
+.gradle/
+.ide/
+*.iml
+.vscode/
+node_modules/
+dist/
+.env
