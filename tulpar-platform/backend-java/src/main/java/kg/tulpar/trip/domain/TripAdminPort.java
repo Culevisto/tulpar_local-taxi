@@ -22,12 +22,9 @@ public interface TripAdminPort {
     ) {
     }
 
-    record TripAdminDetail(
+    record TripCoreAdminDetail(
             TripModels.TripView trip,
-            List<TripEventView> events,
-            TripDefaultPortsConfig.PaymentAdminSnapshot payment,
-            List<TripDefaultPortsConfig.RatingSummarySnapshot> ratings,
-            List<TripDefaultPortsConfig.ComplaintSummarySnapshot> complaints
+            List<TripEventView> events
     ) {
     }
 
@@ -41,7 +38,7 @@ public interface TripAdminPort {
             Integer limit
     );
 
-    TripAdminDetail getTripDetail(UUID tripId);
+    TripCoreAdminDetail getTripCoreDetail(UUID tripId);
 
     TripModels.TripView forceCancelTrip(UUID tripId, UUID staffId, String staffRole, String reason);
 }

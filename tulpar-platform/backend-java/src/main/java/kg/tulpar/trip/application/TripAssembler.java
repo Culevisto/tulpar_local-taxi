@@ -146,4 +146,25 @@ public class TripAssembler {
                 )
         );
     }
+
+    public TripModels.TripSummaryView toTripSummaryView(
+            TripJdbcRepository.SummaryRow row,
+            UUID viewerUserId
+    ) {
+        boolean myRatingSubmitted = viewerUserId != null
+                && ratingSnapshotPort.hasSubmittedRating(row.id(), viewerUserId);
+        return new TripModels.TripSummaryView(
+                row.id(),
+                row.status(),
+                row.orderType(),
+                row.carClass(),
+                row.lockedFareMinorUnits(),
+                row.currency(),
+                row.pickupAddress(),
+                row.finalDropoffAddress(),
+                row.createdAt(),
+                row.completedAt(),
+                myRatingSubmitted
+        );
+    }
 }

@@ -3,6 +3,7 @@ package kg.tulpar.admin.api;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
+import kg.tulpar.admin.application.AdminTripQueryService;
 import kg.tulpar.admin.domain.AuditContext;
 import kg.tulpar.admin.domain.AuditedAction;
 import kg.tulpar.common.api.CursorPage;
@@ -33,9 +34,11 @@ public class AdminTripController {
     }
 
     private final TripAdminPort tripAdminPort;
+    private final AdminTripQueryService tripQueryService;
 
-    public AdminTripController(TripAdminPort tripAdminPort) {
+    public AdminTripController(TripAdminPort tripAdminPort, AdminTripQueryService tripQueryService) {
         this.tripAdminPort = tripAdminPort;
+        this.tripQueryService = tripQueryService;
     }
 
     @GetMapping
@@ -52,8 +55,8 @@ public class AdminTripController {
     }
 
     @GetMapping("/{tripId}")
-    public TripAdminPort.TripAdminDetail getTripDetail(@PathVariable UUID tripId) {
-        return tripAdminPort.getTripDetail(tripId);
+    public AdminTripQueryService.TripAdminDetail getTripDetail(@PathVariable UUID tripId) {
+        return tripQueryService.getTripDetail(tripId);
     }
 
     @PostMapping("/{tripId}/force-cancel")

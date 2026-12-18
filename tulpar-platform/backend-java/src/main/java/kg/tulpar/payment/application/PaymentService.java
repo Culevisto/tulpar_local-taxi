@@ -10,16 +10,13 @@ import kg.tulpar.common.domain.enums.LedgerEntryType;
 import kg.tulpar.common.domain.enums.PaymentMethod;
 import kg.tulpar.common.domain.enums.PaymentStatus;
 import kg.tulpar.common.domain.enums.TripStatus;
-import kg.tulpar.driver.domain.DriverFinanceLookupPort;
 import kg.tulpar.organization.domain.OrganizationInvoicePort;
 import kg.tulpar.payment.domain.CommissionRateProvider;
 import kg.tulpar.payment.domain.PaymentGateway;
 import kg.tulpar.payment.infrastructure.persistence.PaymentJdbcRepository;
-import kg.tulpar.trip.domain.TripDefaultPortsConfig;
 import kg.tulpar.trip.domain.TripQueryPort;
 import kg.tulpar.trip.domain.events.TripDomainEvents;
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.context.annotation.Primary;
 import org.springframework.context.event.EventListener;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
@@ -37,8 +34,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 @Service
-@Primary
-public class PaymentService implements DriverFinanceLookupPort, TripDefaultPortsConfig.TripPaymentSnapshotPort {
+public class PaymentService {
 
     private static final ZoneId BISHKEK_ZONE = ZoneId.of("Asia/Bishkek");
 
@@ -388,34 +384,6 @@ public class PaymentService implements DriverFinanceLookupPort, TripDefaultPorts
                         r.commissionRatePercent(), r.tripFareMinorUnits(), r.createdAt()))
                 .toList();
         return new DriverLedgerResponse(summary, items, page.pageInfo());
-    }
-
-    @Override
-    @Transactional(readOnly = true)
-    public long currentBalanceMinorUnits(UUID driverId) {
-        return paymentRepo.sumDriverBalance(driverId);
-    }
-
-    @Override
-    @Transactional(readOnly = true)
-    public List<LedgerEntryPreview> recentLedgerEntries(UUID driverId, int limit) {
-        return paymentRepo.recentLedgerPreviews(driverId, limit);
-    }
-
-    @Override
-    @Transactional(readOnly = true)
-    public Optional<TripDefaultPortsConfig.PaymentSummary> findByTripId(UUID tripId) {
-        return paymentRepo.findByTripId(tripId)
-                .map(p -> new TripDefaultPortsConfig.PaymentSummary(p.id(), p.status()));
-    }
-
-    @Override
-    @Transactional(readOnly = true)
-    public Optional<TripDefaultPortsConfig.PaymentAdminSnapshot> findDetailByTripId(UUID tripId) {
-        return paymentRepo.findByTripId(tripId)
-                .map(p -> new TripDefaultPortsConfig.PaymentAdminSnapshot(
-                        p.id(), p.method(), p.status(), p.amountMinorUnits(), p.currency(),
-                        p.providerRef(), p.paidAt()));
     }
 
     static long computeCommissionMinor(long tripFareMinorUnits, int commissionRateBps) {

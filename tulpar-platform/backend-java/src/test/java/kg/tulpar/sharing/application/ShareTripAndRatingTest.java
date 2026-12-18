@@ -77,7 +77,8 @@ class ShareTripAndRatingTest {
         var props = new TulparProperties(
                 "http://localhost:8000", "https://tulpar.kg/track",
                 null, null, null);
-        shareTripService = new ShareTripService(shareRepo, tripQueryPort, messagingTemplate, eventPublisher, tp, props);
+        shareTripService = new ShareTripService(
+                shareRepo, tripQueryPort, new ActiveShareTokenStore(props), messagingTemplate, eventPublisher, tp);
         ratingService = new RatingAndComplaintService(ratingRepo, tripQueryPort, userQueryPort, tp);
     }
 

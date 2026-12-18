@@ -1,19 +1,13 @@
 package kg.tulpar.sharing.application;
 
-import com.github.benmanes.caffeine.cache.Cache;
-import com.github.benmanes.caffeine.cache.Caffeine;
 import kg.tulpar.common.domain.ErrorCode;
 import kg.tulpar.common.domain.TimeProvider;
 import kg.tulpar.common.domain.TulparException;
 import kg.tulpar.common.domain.enums.TripStatus;
-import kg.tulpar.common.infrastructure.TulparProperties;
 import kg.tulpar.sharing.infrastructure.persistence.ShareTripJdbcRepository;
-import kg.tulpar.trip.domain.ShareTokenValidationPort;
-import kg.tulpar.trip.domain.TripDefaultPortsConfig;
 import kg.tulpar.trip.domain.TripQueryPort;
 import kg.tulpar.trip.domain.events.TripDomainEvents;
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.context.annotation.Primary;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,19 +15,13 @@ import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
 import java.security.SecureRandom;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
-import java.util.Optional;
 import java.util.UUID;
 
 @Service
-@Primary
-public class ShareTripService implements
-        ShareTokenValidationPort,
-        TripDefaultPortsConfig.TripShareSnapshotPort {
+public class ShareTripService {
 
-    private static final Duration SHARE_TTL = Duration.ofHours(4);
     private static final int TOKEN_BYTES = 32;
     private static final SecureRandom RANDOM = new SecureRandom();
 
@@ -88,32 +76,25 @@ public class ShareTripService implements
 
     private final ShareTripJdbcRepository repo;
     private final TripQueryPort tripQueryPort;
+    private final ActiveShareTokenStore tokenStore;
     private final SimpMessagingTemplate messagingTemplate;
     private final ApplicationEventPublisher eventPublisher;
     private final TimeProvider timeProvider;
-    private final String baseUrl;
-    private final Cache<UUID, String> activeTokensByTrip = Caffeine.newBuilder()
-            .expireAfterWrite(SHARE_TTL)
-            .maximumSize(5000)
-            .build();
 
     public ShareTripService(
             ShareTripJdbcRepository repo,
             TripQueryPort tripQueryPort,
+            ActiveShareTokenStore tokenStore,
             SimpMessagingTemplate messagingTemplate,
             ApplicationEventPublisher eventPublisher,
-            TimeProvider timeProvider,
-            TulparProperties properties
+            TimeProvider timeProvider
     ) {
         this.repo = repo;
         this.tripQueryPort = tripQueryPort;
+        this.tokenStore = tokenStore;
         this.messagingTemplate = messagingTemplate;
         this.eventPublisher = eventPublisher;
         this.timeProvider = timeProvider;
-        String configured = properties.publicTrackBaseUrl();
-        this.baseUrl = (configured == null || configured.isBlank())
-                ? "https://tulpar.kg/track"
-                : configured.replaceAll("/+$", "");
     }
 
     @Transactional
@@ -137,12 +118,12 @@ public class ShareTripService implements
         byte[] bytes = new byte[TOKEN_BYTES];
         RANDOM.nextBytes(bytes);
         String rawToken = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
-        Instant expiresAt = now.plus(SHARE_TTL);
+        Instant expiresAt = now.plus(ActiveShareTokenStore.SHARE_TTL);
 
         repo.insertToken(UUID.randomUUID(), tripId, ShareTripJdbcRepository.sha256Hex(rawToken), expiresAt, now);
-        activeTokensByTrip.put(tripId, rawToken);
+        tokenStore.put(tripId, rawToken);
 
-        return new CreateShareResponse(rawToken, buildShareUrl(rawToken), expiresAt);
+        return new CreateShareResponse(rawToken, tokenStore.buildShareUrl(rawToken), expiresAt);
     }
 
     @Transactional
@@ -154,8 +135,8 @@ public class ShareTripService implements
         }
         Instant now = timeProvider.now();
         repo.revokeAllForTrip(tripId, now);
-        String cachedToken = activeTokensByTrip.getIfPresent(tripId);
-        activeTokensByTrip.invalidate(tripId);
+        String cachedToken = tokenStore.getIfPresent(tripId);
+        tokenStore.invalidate(tripId);
         if (cachedToken != null) {
             eventPublisher.publishEvent(new TrackTerminatedEvent(cachedToken, "REVOKED", now));
         }
@@ -209,33 +190,9 @@ public class ShareTripService implements
         );
     }
 
-    @Override
-    @Transactional(readOnly = true)
-    public Optional<UUID> resolveActiveTripId(String rawShareToken) {
-        if (rawShareToken == null || rawShareToken.isBlank()) {
-            return Optional.empty();
-        }
-        Instant now = timeProvider.now();
-        return repo.findByRawToken(rawShareToken.trim())
-                .filter(row -> row.isActiveAt(now))
-                .map(ShareTripJdbcRepository.ShareTokenRow::tripId);
-    }
-
-    @Override
-    @Transactional(readOnly = true)
-    public Optional<TripDefaultPortsConfig.ShareTripSummary> findActiveByTripId(UUID tripId) {
-        Instant now = timeProvider.now();
-        return repo.findLatestActiveByTripId(tripId, now)
-                .map(row -> {
-                    String cachedToken = activeTokensByTrip.getIfPresent(tripId);
-                    String shareUrl = cachedToken != null ? buildShareUrl(cachedToken) : null;
-                    return new TripDefaultPortsConfig.ShareTripSummary(true, shareUrl, row.expiresAt());
-                });
-    }
-
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void onDriverLocationUpdated(TripDomainEvents.DriverLocationUpdatedEvent event) {
-        String rawToken = activeTokensByTrip.getIfPresent(event.tripId());
+        String rawToken = tokenStore.getIfPresent(event.tripId());
         if (rawToken == null) {
             return;
         }
@@ -263,8 +220,8 @@ public class ShareTripService implements
         if (!event.status().isTerminal()) {
             return;
         }
-        String rawToken = activeTokensByTrip.getIfPresent(event.tripId());
-        activeTokensByTrip.invalidate(event.tripId());
+        String rawToken = tokenStore.getIfPresent(event.tripId());
+        tokenStore.invalidate(event.tripId());
         if (rawToken != null) {
             messagingTemplate.convertAndSend(
                     "/topic/track/" + rawToken,
@@ -279,9 +236,5 @@ public class ShareTripService implements
                 "/topic/track/" + event.rawToken(),
                 new StompTrackTerminated("TRACK_TERMINATED", event.status(), event.timestamp())
         );
-    }
-
-    private String buildShareUrl(String rawToken) {
-        return baseUrl + "/" + rawToken;
     }
 }

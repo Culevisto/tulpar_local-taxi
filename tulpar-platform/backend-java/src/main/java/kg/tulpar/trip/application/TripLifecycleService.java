@@ -4,7 +4,6 @@ import kg.tulpar.common.api.CursorPage;
 import kg.tulpar.common.domain.ErrorCode;
 import kg.tulpar.common.domain.FieldValidationError;
 import kg.tulpar.common.domain.GeoPoint;
-import kg.tulpar.common.domain.RouteMetrics;
 import kg.tulpar.common.domain.TimeProvider;
 import kg.tulpar.common.domain.TulparException;
 import kg.tulpar.common.domain.enums.OrderType;
@@ -18,9 +17,7 @@ import kg.tulpar.identity.domain.UserQueryPort;
 import kg.tulpar.organization.domain.OrganizationQueryPort;
 import kg.tulpar.pricing.domain.PricingQuotePort;
 import kg.tulpar.trip.domain.TripAdminPort;
-import kg.tulpar.trip.domain.TripDefaultPortsConfig;
 import kg.tulpar.trip.domain.TripModels;
-import kg.tulpar.trip.domain.TripQueryPort;
 import kg.tulpar.trip.domain.TripStateMachine;
 import kg.tulpar.trip.domain.events.TripDomainEvents;
 import kg.tulpar.trip.infrastructure.persistence.IdempotencyJdbcRepository;
@@ -38,7 +35,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 @Service
-public class TripLifecycleService implements TripQueryPort, TripAdminPort {
+public class TripLifecycleService implements TripAdminPort {
 
     private final TripJdbcRepository tripRepo;
     private final IdempotencyJdbcRepository idempotencyRepo;
@@ -47,8 +44,6 @@ public class TripLifecycleService implements TripQueryPort, TripAdminPort {
     private final OrganizationQueryPort organizationQueryPort;
     private final EntryPointQueryPort entryPointPort;
     private final DriverAvailabilityPort driverAvailabilityPort;
-    private final TripDefaultPortsConfig.TripPaymentSnapshotPort paymentSnapshotPort;
-    private final TripDefaultPortsConfig.TripRatingSnapshotPort ratingSnapshotPort;
     private final TripAssembler tripAssembler;
     private final ApplicationEventPublisher eventPublisher;
     private final TimeProvider timeProvider;
@@ -61,8 +56,6 @@ public class TripLifecycleService implements TripQueryPort, TripAdminPort {
             OrganizationQueryPort organizationQueryPort,
             EntryPointQueryPort entryPointPort,
             DriverAvailabilityPort driverAvailabilityPort,
-            TripDefaultPortsConfig.TripPaymentSnapshotPort paymentSnapshotPort,
-            TripDefaultPortsConfig.TripRatingSnapshotPort ratingSnapshotPort,
             TripAssembler tripAssembler,
             ApplicationEventPublisher eventPublisher,
             TimeProvider timeProvider
@@ -74,8 +67,6 @@ public class TripLifecycleService implements TripQueryPort, TripAdminPort {
         this.organizationQueryPort = organizationQueryPort;
         this.entryPointPort = entryPointPort;
         this.driverAvailabilityPort = driverAvailabilityPort;
-        this.paymentSnapshotPort = paymentSnapshotPort;
-        this.ratingSnapshotPort = ratingSnapshotPort;
         this.tripAssembler = tripAssembler;
         this.eventPublisher = eventPublisher;
         this.timeProvider = timeProvider;
@@ -173,13 +164,7 @@ public class TripLifecycleService implements TripQueryPort, TripAdminPort {
     ) {
         CursorPage<TripJdbcRepository.SummaryRow> page = tripRepo.listUserTrips(userId, status, cursor, limit);
         List<TripModels.TripSummaryView> mapped = page.items().stream()
-                .map(r -> new TripModels.TripSummaryView(
-                        r.id(), r.status(), r.orderType(), r.carClass(),
-                        r.lockedFareMinorUnits(), r.currency(),
-                        r.pickupAddress(), r.finalDropoffAddress(),
-                        r.createdAt(), r.completedAt(),
-                        ratingSnapshotPort.hasSubmittedRating(r.id(), userId)
-                ))
+                .map(r -> tripAssembler.toTripSummaryView(r, userId))
                 .toList();
         return new CursorPage<>(mapped, page.pageInfo());
     }
@@ -314,61 +299,6 @@ public class TripLifecycleService implements TripQueryPort, TripAdminPort {
 
     @Override
     @Transactional(readOnly = true)
-    public Optional<TripAuthorizationSnapshot> findAuthorizationSnapshot(UUID tripId) {
-        return tripRepo.findTripById(tripId).map(t -> new TripAuthorizationSnapshot(
-                t.id(), t.commuterId(), t.driverId(), t.organizationId(),
-                t.status(), t.orderType(), t.carClass(), t.paymentMethod(),
-                t.lockedFareMinorUnits(), t.currency(),
-                t.plannedDistanceMeters(), t.coveredDistanceMeters(), t.plannedEtaSeconds(),
-                t.startedAt(), t.completedAt()
-        ));
-    }
-
-    @Override
-    @Transactional(readOnly = true)
-    public Optional<PublicTrackSnapshot> findPublicTrackSnapshot(UUID tripId) {
-        return tripRepo.findTripById(tripId).map(t -> {
-            List<TripJdbcRepository.TripStopRow> stops = tripRepo.findStopsByTripId(tripId);
-            TripModels.TripView view = tripAssembler.toTripView(t, stops, null);
-            RouteMetrics metrics = new RouteMetrics(t.plannedDistanceMeters(), t.coveredDistanceMeters());
-            int remainingEta = t.status().isTerminal() ? 0 : Math.max(60,
-                    (int) Math.round(t.plannedEtaSeconds() * Math.max(0.0, 1.0 - metrics.progressPercent() / 100.0)));
-            String pickupAddr = stops.isEmpty() ? null : stops.getFirst().address();
-            String dropoffAddr = stops.isEmpty() ? null : stops.getLast().address();
-            return new PublicTrackSnapshot(
-                    t.id(),
-                    t.status(),
-                    view.driver() != null ? view.driver().firstName() : null,
-                    view.driver() != null ? view.driver().vehicle() : null,
-                    pickupAddr,
-                    dropoffAddr,
-                    t.status().isTerminal() || view.driver() == null ? null : view.driver().currentLocation(),
-                    t.coveredDistanceMeters(),
-                    t.plannedDistanceMeters(),
-                    remainingEta,
-                    metrics.progressPercent(),
-                    t.status().isTerminal() ? null : t.routePolyline(),
-                    t.completedAt()
-            );
-        });
-    }
-
-    @Override
-    @Transactional(readOnly = true)
-    public boolean isParticipantInTrip(UUID tripId, UUID userId) {
-        return tripRepo.findTripById(tripId)
-                .map(t -> userId.equals(t.commuterId()) || userId.equals(t.driverId()))
-                .orElse(false);
-    }
-
-    @Override
-    @Transactional(readOnly = true)
-    public Optional<UUID> findActiveTripIdForUser(UUID userId) {
-        return tripRepo.findActiveTripIdForUser(userId);
-    }
-
-    @Override
-    @Transactional(readOnly = true)
     public CursorPage<TripModels.TripSummaryView> listTrips(
             TripStatus status, OrderType orderType, Instant from, Instant to,
             String search, String cursor, Integer limit
@@ -376,28 +306,18 @@ public class TripLifecycleService implements TripQueryPort, TripAdminPort {
         CursorPage<TripJdbcRepository.SummaryRow> page =
                 tripRepo.listAdminTrips(status, orderType, from, to, search, cursor, limit);
         List<TripModels.TripSummaryView> items = page.items().stream()
-                .map(r -> new TripModels.TripSummaryView(
-                        r.id(), r.status(), r.orderType(), r.carClass(),
-                        r.lockedFareMinorUnits(), r.currency(),
-                        r.pickupAddress(), r.finalDropoffAddress(),
-                        r.createdAt(), r.completedAt(), false))
+                .map(r -> tripAssembler.toTripSummaryView(r, null))
                 .toList();
         return new CursorPage<>(items, page.pageInfo());
     }
 
     @Override
     @Transactional(readOnly = true)
-    public TripAdminDetail getTripDetail(UUID tripId) {
+    public TripCoreAdminDetail getTripCoreDetail(UUID tripId) {
         TripJdbcRepository.TripRow trip = tripRepo.findTripById(tripId)
                 .orElseThrow(() -> new TulparException(ErrorCode.RESOURCE_NOT_FOUND, "Trip not found."));
         TripModels.TripView view = tripAssembler.toTripView(trip, tripRepo.findStopsByTripId(tripId), null);
-        return new TripAdminDetail(
-                view,
-                tripRepo.findEventsByTripId(tripId),
-                paymentSnapshotPort.findDetailByTripId(tripId).orElse(null),
-                ratingSnapshotPort.findRatingsByTripId(tripId),
-                ratingSnapshotPort.findComplaintsByTripId(tripId)
-        );
+        return new TripCoreAdminDetail(view, tripRepo.findEventsByTripId(tripId));
     }
 
     @Override

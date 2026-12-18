@@ -11,6 +11,7 @@ import kg.tulpar.admin.api.AdminOrganizationController;
 import kg.tulpar.admin.api.AdminTripController;
 import kg.tulpar.admin.api.StaffAuthController;
 import kg.tulpar.admin.application.AdminGovernanceService;
+import kg.tulpar.admin.application.AdminTripQueryService;
 import kg.tulpar.admin.application.StaffAuthService;
 import kg.tulpar.analytics.domain.AnalyticsQueryPort;
 import kg.tulpar.common.api.GlobalExceptionHandler;
@@ -165,6 +166,7 @@ class OpenApiContractGenerationTest {
     @MockitoBean private TrafficTileService trafficTileService;
     @MockitoBean private PricingService pricingService;
     @MockitoBean private TripLifecycleService lifecycleService;
+    @MockitoBean private AdminTripQueryService adminTripQueryService;
     @MockitoBean private TripDispatchService dispatchService;
     @MockitoBean private PaymentService paymentService;
     @MockitoBean private OrganizationAdminPort orgAdminPort;

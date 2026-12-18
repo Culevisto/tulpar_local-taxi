@@ -92,7 +92,7 @@ class TripLifecycleAndDispatchTest {
         };
         lifecycleService = new TripLifecycleService(
                 tripRepo, idempotencyRepo, pricingQuotePort, userQueryPort, orgQueryPort,
-                entryPointPort, driverAvailabilityPort, id -> Optional.empty(), (t, r) -> false, tripAssembler,
+                entryPointPort, driverAvailabilityPort, tripAssembler,
                 eventPublisher, timeProvider);
         dispatchService = new TripDispatchService(
                 tripRepo, idempotencyRepo, driverDispatchPort, driverAvailabilityPort,

@@ -94,7 +94,9 @@ class FinanceAndSharingIT extends AbstractPostgisIT {
         // Confirm cash -> debits -825 minor units (3% of 27500)
         var cashRes = paymentService.confirmCash(createdTrip.id(), driverId, UUID.randomUUID().toString());
         assertThat(cashRes.commissionDebitedMinorUnits()).isEqualTo(825L);
-        assertThat(paymentService.currentBalanceMinorUnits(driverId)).isEqualTo(-825L);
+        assertThat(paymentService.getDriverLedger(driverId, null, null, null, null).summary().currentBalanceMinorUnits())
+                .isEqualTo(-825L);
+        assertThat(driverService.getMyProfile(driverId).commissionBalanceMinorUnits()).isEqualTo(-825L);
 
         // Mutual ratings allowed once per direction
         ratingService.submitRating(createdTrip.id(), commuterId, 5, "Great");

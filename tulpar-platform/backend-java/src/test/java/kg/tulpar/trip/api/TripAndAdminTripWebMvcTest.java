@@ -1,6 +1,7 @@
 package kg.tulpar.trip.api;
 
 import kg.tulpar.admin.api.AdminTripController;
+import kg.tulpar.admin.application.AdminTripQueryService;
 import kg.tulpar.common.api.GlobalExceptionHandler;
 import kg.tulpar.common.api.RequestCorrelationFilter;
 import kg.tulpar.common.domain.SystemTimeProvider;
@@ -97,6 +98,9 @@ class TripAndAdminTripWebMvcTest {
     @MockitoBean
     private TripDispatchService dispatchService;
 
+    @MockitoBean
+    private AdminTripQueryService adminTripQueryService;
+
     @Test
     void enforcesTripAndAdminForceCancelContracts() throws Exception {
         UUID commuterId = UUID.randomUUID();
@@ -162,8 +166,8 @@ class TripAndAdminTripWebMvcTest {
                 .andExpect(status().isOk());
 
         // GET /admin/trips/{tripId} includes trip, events, payment, ratings, complaints
-        when(lifecycleService.getTripDetail(tripId)).thenReturn(
-                new kg.tulpar.trip.domain.TripAdminPort.TripAdminDetail(
+        when(adminTripQueryService.getTripDetail(tripId)).thenReturn(
+                new AdminTripQueryService.TripAdminDetail(
                         sampleTrip,
                         List.of(),
                         new kg.tulpar.trip.domain.TripDefaultPortsConfig.PaymentAdminSnapshot(

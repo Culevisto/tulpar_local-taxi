@@ -48,9 +48,9 @@
 
 ## 2. Verification Results Observed (`2026-12-18`)
 
-1. **Java Backend (`mvn -f tulpar-platform/backend-java/pom.xml -B verify`):**
-   - Compiled **162** main Java files and **38** test Java files (`maven-compiler-plugin` `--release 21`, JDK `27.0.1.1`).
-   - Surefire non-integration run: **Tests run: 85, Failures: 0, Errors: 0, Skipped: 0** across **31** test classes (unit tests, MockMvc/RBAC slice tests, STOMP auth interceptor tests, Parquet/CSV writer tests, retention tests, prod safety/log redaction tests, OpenAPI export validation, and **13/13** `ModuleArchitectureTest` ArchUnit rules).
+1. **Java Backend (`mvn -f tulpar-platform/backend-java/pom.xml -B test`):**
+   - Compiled **169** main Java files and **38** test Java files (`maven-compiler-plugin` `--release 21`, JDK `27.0.1.1`).
+   - Surefire non-integration run: **Tests run: 87, Failures: 0, Errors: 0, Skipped: 0** across **31** test classes (unit tests, MockMvc/RBAC slice tests, STOMP auth interceptor tests, Parquet/CSV writer tests, retention tests, prod safety/log redaction tests, OpenAPI export validation, and **15/15** `ModuleArchitectureTest` ArchUnit rules including acyclic slices & Spring constructor DAG verification).
 2. **OpenAPI 3 Export (`docs/api/openapi-generated.json`):**
    - Generated cleanly via `OpenApiContractGenerationTest`: **60** REST paths, **68** operations matching `docs/api/API_CONTRACT_v1.md`.
 3. **Python Pricing Engine (`tulpar-platform/ml-simulator-python/`):**

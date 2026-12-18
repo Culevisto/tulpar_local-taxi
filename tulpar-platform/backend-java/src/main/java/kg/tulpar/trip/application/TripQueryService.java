@@ -1,0 +1,106 @@
+package kg.tulpar.trip.application;
+
+import kg.tulpar.common.domain.RouteMetrics;
+import kg.tulpar.driver.domain.DriverDispatchQueryPort;
+import kg.tulpar.trip.domain.TripModels;
+import kg.tulpar.trip.domain.TripQueryPort;
+import kg.tulpar.trip.infrastructure.persistence.TripJdbcRepository;
+import org.springframework.context.annotation.Primary;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+/**
+ * Pure read-only trip query port without assembler/payment/rating/sharing dependencies.
+ */
+@Service
+@Primary
+public class TripQueryService implements TripQueryPort {
+
+    private final TripJdbcRepository tripRepo;
+    private final DriverDispatchQueryPort driverDispatchPort;
+
+    public TripQueryService(
+            TripJdbcRepository tripRepo,
+            DriverDispatchQueryPort driverDispatchPort
+    ) {
+        this.tripRepo = tripRepo;
+        this.driverDispatchPort = driverDispatchPort;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<TripAuthorizationSnapshot> findAuthorizationSnapshot(UUID tripId) {
+        return tripRepo.findTripById(tripId).map(t -> new TripAuthorizationSnapshot(
+                t.id(), t.commuterId(), t.driverId(), t.organizationId(),
+                t.status(), t.orderType(), t.carClass(), t.paymentMethod(),
+                t.lockedFareMinorUnits(), t.currency(),
+                t.plannedDistanceMeters(), t.coveredDistanceMeters(), t.plannedEtaSeconds(),
+                t.startedAt(), t.completedAt()
+        ));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<PublicTrackSnapshot> findPublicTrackSnapshot(UUID tripId) {
+        return tripRepo.findTripById(tripId).map(t -> {
+            List<TripJdbcRepository.TripStopRow> stops = tripRepo.findStopsByTripId(tripId);
+            DriverDispatchQueryPort.DriverSnapshot driver = t.driverId() == null ? null :
+                    driverDispatchPort.getDriverSnapshot(t.driverId()).orElse(null);
+            RouteMetrics metrics = new RouteMetrics(t.plannedDistanceMeters(), t.coveredDistanceMeters());
+            boolean isTerminal = t.status().isTerminal();
+            int remainingEta = isTerminal ? 0 : Math.max(60,
+                    (int) Math.round(t.plannedEtaSeconds() * Math.max(0.0, 1.0 - metrics.progressPercent() / 100.0)));
+            String pickupAddr = stops.isEmpty() ? null : stops.getFirst().address();
+            String dropoffAddr = stops.isEmpty() ? null : stops.getLast().address();
+
+            TripModels.TripVehicleView vehicleView = (driver == null || driver.vehicle() == null) ? null :
+                    new TripModels.TripVehicleView(
+                            driver.vehicle().make(),
+                            driver.vehicle().model(),
+                            driver.vehicle().color(),
+                            driver.vehicle().plateNumber(),
+                            driver.vehicle().carClass()
+                    );
+            TripModels.TripLocationView locationView =
+                    (isTerminal || driver == null || driver.lat() == null || driver.lng() == null) ? null :
+                            new TripModels.TripLocationView(
+                                    driver.lat(), driver.lng(), driver.heading(),
+                                    driver.speedKmh(), driver.locationUpdatedAt()
+                            );
+
+            return new PublicTrackSnapshot(
+                    t.id(),
+                    t.status(),
+                    driver != null ? driver.firstName() : null,
+                    vehicleView,
+                    pickupAddr,
+                    dropoffAddr,
+                    locationView,
+                    t.coveredDistanceMeters(),
+                    t.plannedDistanceMeters(),
+                    remainingEta,
+                    metrics.progressPercent(),
+                    isTerminal ? null : t.routePolyline(),
+                    t.completedAt()
+            );
+        });
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public boolean isParticipantInTrip(UUID tripId, UUID userId) {
+        return tripRepo.findTripById(tripId)
+                .map(t -> userId.equals(t.commuterId()) || userId.equals(t.driverId()))
+                .orElse(false);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<UUID> findActiveTripIdForUser(UUID userId) {
+        return tripRepo.findActiveTripIdForUser(userId);
+    }
+}

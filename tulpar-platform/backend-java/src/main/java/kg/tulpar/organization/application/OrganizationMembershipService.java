@@ -5,27 +5,20 @@ import kg.tulpar.common.domain.ErrorCode;
 import kg.tulpar.common.domain.FieldValidationError;
 import kg.tulpar.common.domain.PhoneNumber;
 import kg.tulpar.common.domain.TulparException;
-import kg.tulpar.identity.domain.UserOrganizationLookupPort;
 import kg.tulpar.identity.domain.UserQueryPort;
 import kg.tulpar.organization.domain.OrganizationAdminPort;
 import kg.tulpar.organization.domain.OrganizationInvoicePort;
-import kg.tulpar.organization.domain.OrganizationQueryPort;
 import kg.tulpar.organization.infrastructure.persistence.OrganizationJdbcRepository;
-import org.springframework.context.annotation.Primary;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 
 @Service
-@Primary
 public class OrganizationMembershipService implements
-        OrganizationQueryPort,
-        UserOrganizationLookupPort,
         OrganizationAdminPort,
         OrganizationInvoicePort {
 
@@ -35,31 +28,6 @@ public class OrganizationMembershipService implements
     public OrganizationMembershipService(OrganizationJdbcRepository orgRepo, UserQueryPort userQueryPort) {
         this.orgRepo = orgRepo;
         this.userQueryPort = userQueryPort;
-    }
-
-    @Override
-    @Transactional(readOnly = true)
-    public Optional<OrganizationSummary> findOrganizationForUser(UUID userId) {
-        return orgRepo.findActiveForUser(userId)
-                .map(o -> new OrganizationSummary(o.id(), o.name()));
-    }
-
-    @Override
-    @Transactional(readOnly = true)
-    public Optional<OrganizationSnapshot> findActiveOrganizationForUser(UUID userId) {
-        return orgRepo.findActiveForUser(userId);
-    }
-
-    @Override
-    @Transactional(readOnly = true)
-    public boolean isActiveMember(UUID userId, UUID organizationId) {
-        return orgRepo.isActiveMember(userId, organizationId);
-    }
-
-    @Override
-    @Transactional(readOnly = true)
-    public Optional<OrganizationSnapshot> findById(UUID organizationId) {
-        return orgRepo.findById(organizationId);
     }
 
     @Override
