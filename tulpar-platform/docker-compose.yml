@@ -1,20 +1,41 @@
-version: '3.9'
-
 services:
-  postgres:
-    image: postgres:16-alpine
-    container_name: tulpar-db
+  postgis:
+    image: postgis/postgis:16-3.4-alpine
+    container_name: tulpar-postgis
     environment:
-      POSTGRES_DB: tulpardb
-      POSTGRES_USER: tulpar
-      POSTGRES_PASSWORD: tulpar_secret_password
+      POSTGRES_DB: ${POSTGRES_DB:-tulpardb}
+      POSTGRES_USER: ${POSTGRES_USER:-tulpar}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-tulpar_dev_password_change_me}
     ports:
       - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U tulpar -d tulpardb"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-tulpar} -d ${POSTGRES_DB:-tulpardb}"]
       interval: 5s
+      timeout: 5s
+      retries: 10
+
+  ml-simulator-python:
+    build: ./ml-simulator-python
+    container_name: tulpar-ml-pricing
+    environment:
+      POSTGRES_HOST: postgis
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB:-tulpardb}
+      POSTGRES_USER: ${POSTGRES_USER:-tulpar}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-tulpar_dev_password_change_me}
+      TOMTOM_API_KEY: ${TOMTOM_API_KEY:-}
+      OSRM_URL: ${OSRM_URL:-http://osrm:5000}
+      PRICING_VERSION: ${PRICING_VERSION:-v1.2.0}
+    ports:
+      - "${FASTAPI_PORT:-8000}:8000"
+    depends_on:
+      postgis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
+      interval: 10s
       timeout: 5s
       retries: 5
 
@@ -22,25 +43,41 @@ services:
     build: ./backend-java
     container_name: tulpar-backend
     depends_on:
-      postgres:
+      postgis:
+        condition: service_healthy
+      ml-simulator-python:
         condition: service_healthy
     environment:
-      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/tulpardb
-      SPRING_DATASOURCE_USERNAME: tulpar
-      SPRING_DATASOURCE_PASSWORD: tulpar_secret_password
-      ML_SERVICE_URL: http://ml-simulator:8000
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgis:5432/${POSTGRES_DB:-tulpardb}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-tulpar}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-tulpar_dev_password_change_me}
+      ML_SERVICE_URL: ${ML_SERVICE_URL:-http://ml-simulator-python:8000}
+      TULPAR_JWT_SECRET: ${TULPAR_JWT_SECRET:-dev-only-tulpar-hmac-sha256-secret-key-min-32-chars-2026}
+      TULPAR_OTP_PEPPER: ${TULPAR_OTP_PEPPER:-dev-only-otp-hmac-pepper-change-in-prod-2026}
+      TULPAR_SMS_PROVIDER: ${TULPAR_SMS_PROVIDER:-logging}
+      TULPAR_CLIENT_CORS_ORIGINS: ${TULPAR_CLIENT_CORS_ORIGINS:-http://localhost:5173,http://localhost:3000}
+      TULPAR_CRM_CORS_ORIGINS: ${TULPAR_CRM_CORS_ORIGINS:-http://localhost:5174,http://localhost:3001}
+      TULPAR_PUBLIC_TRACK_BASE_URL: ${TULPAR_PUBLIC_TRACK_BASE_URL:-https://tulpar.kg/track}
+      TOMTOM_API_KEY: ${TOMTOM_API_KEY:-}
+      NOMINATIM_USER_AGENT: ${NOMINATIM_USER_AGENT:-TulparBishkekBackend/1.0 (ops@tulpar.kg)}
     ports:
-      - "8080:8080"
+      - "${SERVER_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/actuator/health/readiness | grep -q UP"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
 
-  ml-simulator:
-    build: ./ml-simulator-python
-    container_name: tulpar-ml-sim
-    depends_on:
-      - backend-java
-    environment:
-      BACKEND_API_URL: http://backend-java:8080/api/v1
+  osrm:
+    image: osrm/osrm-backend:latest
+    container_name: tulpar-osrm
+    profiles: ["osrm"]
+    volumes:
+      - ./osrm-data:/data
+    command: osrm-routed --algorithm mld /data/kyrgyzstan-latest.osrm
     ports:
-      - "8000:8000"
+      - "5000:5000"
 
 volumes:
   pgdata:
