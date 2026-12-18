@@ -1,0 +1,7 @@
+# Open Questions & Deferred Items
+
+1. **TomTom Live Probe in Bishkek:** Live `flowSegmentData` and raster flow tile responses require a valid `TOMTOM_API_KEY` at runtime. Based on TomTom's published Market Coverage docs, Bishkek real-time traffic coverage is expected to be unavailable or sparse, so FastAPI & Java fall back automatically to `HISTORICAL_PROFILE` and `SYNTHETIC_FALLBACK`.
+2. **SMS Provider Selection:** `SmsGateway` port is wired to `LoggingSmsGateway` in `dev`/`test`; a concrete Kyrgyz SMS aggregator (e.g., Nikita.kg / SMSPro.kg) adapter should be plugged in via `prod` config before production launch.
+3. **Production JWT Key Management:** Dev/test uses configurable RSA/HMAC key material via environment variables (`JWT_PRIVATE_KEY_PEM` / `JWT_PUBLIC_KEY_PEM` or HS256 dev secret fallback); production deployment must inject asymmetric RS256 keys via environment/secrets manager.
+4. **Driver KYC Document Uploads:** Deferred beyond MVP (`GAP-2` uses structured text fields on `PUT /api/v1/drivers/me/profile`). Adding `POST /api/v1/drivers/me/documents` later requires S3/MinIO or persistent volume storage.
+5. **Docker/Testcontainers Execution on Current Host:** The current workstation user lacks permission for `/var/run/docker.sock` (`docker` group membership) and has no native PostgreSQL/PostGIS installation, so Docker Compose startup and Testcontainers PostGIS runs must be executed in CI or by a Docker-permitted user.
