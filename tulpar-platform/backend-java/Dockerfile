@@ -1,9 +1,14 @@
 FROM maven:3.9.9-eclipse-temurin-21 AS build
 WORKDIR /app
+
+COPY .mvn/settings-mirror.xml /root/.m2/settings.xml
 COPY pom.xml .
-RUN mvn -B dependency:go-offline
 COPY src ./src
-RUN mvn -B clean package -DskipTests
+RUN --mount=type=cache,target=/root/.m2/repository \
+    mvn -B clean package -DskipTests \
+      -Daether.connector.basic.threads=4 \
+      -Daether.connector.http.retryHandler.count=6 \
+      -Daether.connector.http.retryHandler.interval=5000
 
 FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
