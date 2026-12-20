@@ -46,24 +46,24 @@
 
 ---
 
-## 2. Verification Results Observed (`2026-12-18`)
+## 2. Verification Results Observed (`2026-12-20`)
 
-1. **Java Backend (`mvn -f tulpar-platform/backend-java/pom.xml -B test`):**
+1. **Java Backend (`mvn -f tulpar-platform/backend-java/pom.xml -B verify`):**
    - Compiled **169** main Java files and **38** test Java files (`maven-compiler-plugin` `--release 21`, JDK `27.0.1.1`).
-   - Surefire non-integration run: **Tests run: 87, Failures: 0, Errors: 0, Skipped: 0** across **31** test classes (unit tests, MockMvc/RBAC slice tests, STOMP auth interceptor tests, Parquet/CSV writer tests, retention tests, prod safety/log redaction tests, OpenAPI export validation, and **15/15** `ModuleArchitectureTest` ArchUnit rules including acyclic slices & Spring constructor DAG verification).
+   - **Surefire:** **Tests run: 87, Failures: 0, Errors: 0, Skipped: 0** across **31** test classes (`15/15` `ModuleArchitectureTest` ArchUnit rules including acyclic module slices & Spring bean constructor DAG enforcement).
+   - **Failsafe (`*IT` against Testcontainers `1.21.4` + `postgis/postgis:16-3.4-alpine`):** **Tests run: 8, Failures: 0, Errors: 0, Skipped: 0** across all `6` integration suites (`AuthSecurityIT` `2`, `DriverAndGeoIT` `2`, `PricingQuoteIT` `1`, `DispatchConcurrencyIT` `1`, `FinanceAndSharingIT` `1`, `AnalyticsIT` `1`).
 2. **OpenAPI 3 Export (`docs/api/openapi-generated.json`):**
-   - Generated cleanly via `OpenApiContractGenerationTest`: **60** REST paths, **68** operations matching `docs/api/API_CONTRACT_v1.md`.
+   - `diff -u` against live `GET http://localhost:8080/v3/api-docs` confirmed identical **60** REST paths and **68** operations matching `docs/api/API_CONTRACT_v1.md`.
 3. **Python Pricing Engine (`tulpar-platform/ml-simulator-python/`):**
    - `uv run ruff check .`: passed (`All checks passed!`).
    - `uv run mypy --strict .`: passed (`Success: no issues found in 6 source files`).
    - `uv run pytest -v`: passed (**7/7** tests).
-4. **Architecture & Hygiene Guardrails:**
-   - `git diff --stat -- tulpar-platform/frontend-map/index.html`: empty (`index.html` untouched).
+4. **Live Docker Compose Stack, API Smoke & Backup/Restore Verification:**
+   - `docker compose up --build -d`: all `3` services (`tulpar-postgis`, `tulpar-ml-pricing`, `tulpar-backend`) healthy; Flyway validated `9` migrations (`V1`–`V8` + `R__dev_seed_bishkek.sql`); Hibernate `ddl-auto=validate` passed on PostgreSQL `16.4`.
+   - Live HTTP checks passed across FastAPI `/health` & `/internal/v1/pricing/calculate`, Spring Actuator liveness/readiness/prometheus, OTP validation/429 rate limits, staff auth/refresh family revocation/RBAC, geo/traffic PNG tile proxy, and CSV/Parquet (`PAR1`) exports.
+   - `backup-postgres.sh` + `restore-postgres.sh` verified cleanly (exit `0`, `191` TOC items restored into scratch DB `tulpar_restore_test`, `postgis=3.4.3`, all seed tables verified, scratch DB dropped).
+5. **Architecture & Hygiene Guardrails:**
+   - `git diff --stat b0c5f1b..HEAD -- tulpar-platform/frontend-map/index.html`: empty (`index.html` untouched).
    - Search across `backend-java/src/main` and `ml-simulator-python/*.py` for forbidden legacy terms (`BIDDING`, `counterOffer`/`counter-offer`, `auction`, `invisible`, `way-home`, `surge-zone`, `stealth`), Haversine trig in Java, hardcoded secrets, and `TODO`/`FIXME`: clean (`0` offending matches).
-   - `bash -n` on `tulpar-platform/scripts/backup-postgres.sh` & `restore-postgres.sh`: passed.
-5. **Docker / PostGIS Integration Tests & Live Runtime (`BLOCKED` on current host):**
-   - Failsafe (`*IT`): **Tests run: 6, Failures: 0, Errors: 6** (`AuthSecurityIT`, `DriverAndGeoIT`, `PricingQuoteIT`, `DispatchConcurrencyIT`, `FinanceAndSharingIT`, `AnalyticsIT`) failed initialization with `IllegalStateException: Could not find a valid Docker environment` because `docker ps` returned `permission denied while trying to connect to the docker API at unix:///var/run/docker.sock`, and local `pg_isready` reported `/run/postgresql:5432 - no response`.
-   - Live Compose boot (`docker compose up --build -d`), E2E live smoke suite, TomTom live Bishkek probe (`TOMTOM_API_KEY` also unset), live `pg_dump`/`pg_restore` test, and `k6` execution (`k6` binary not installed) remain **BLOCKED** locally and must run on a Docker-enabled host or GitHub Actions CI:
-     ```bash
-     cd tulpar-platform/backend-java && mvn -B verify
-     ```
+6. **External Optional Checks Pending Key / CLI:**
+   - Live TomTom flow probe (`TOMTOM_API_KEY` unset in `.env`; fallback verified) and live `k6` run (`k6` binary not installed).

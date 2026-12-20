@@ -1,10 +1,9 @@
 # Tulpar Backend — Verification, Fixes & Release Audit Report (`docs/backend/VERIFICATION_REPORT.md`)
 
-**Date:** 2026-12-18  
-**Baseline Commit:** `b0c5f1b0d15e730e16a9d20e2f10c0861756f944` (`b0c5f1b`)  
+**Date:** 2026-12-20  
 **Java Target / Runtime:** Compiler `--release 21`, Maven `3.9.11`, OpenJDK `27.0.1.1`  
 **Python Runtime:** Python `3.12.16` via `uv 0.13.12`  
-**Docker / PostGIS Environment on Host:** Docker `29.10.1`, Docker Compose `5.8.1`, `docker ps` -> `permission denied while trying to connect to the docker API at unix:///var/run/docker.sock`; local `pg_isready` -> `/run/postgresql:5432 - no response`
+**Docker / PostGIS Environment:** Docker `29.10.1` (`MinAPI=1.40`, `API=1.57`), Docker Compose `5.8.1`, `postgis/postgis:16-3.4-alpine` (`PostgreSQL 16.4`, `PostGIS 3.4.3`)
 
 ---
 
@@ -12,65 +11,51 @@
 
 | Phase | Scope | Status | Observed Evidence |
 |---|---|---|---|
-| **Phase 0** | Baseline & Environment | **PASS** *(Docker socket blocked)* | `git diff --stat -- tulpar-platform/frontend-map/index.html` empty (`index.html` untouched); `java`/`mvn`/`uv`/`docker`/`curl`/`jq`/`psql`/`pg_restore` present; `k6` absent; `.env` absent; `TOMTOM_API_KEY` unset; `docker ps` failed on `/var/run/docker.sock` permission denied. |
-| **Phase 1 (Static + Surefire)** | Java Compile, ArchUnit & Persistence Fixes | **FIXED / PASS** | Compiled **169** main + **38** test `.java` files. Surefire (`mvn -B test`): **87 tests run, 0 failures, 0 errors, 0 skipped** across **31** test classes, including **15/15** `ModuleArchitectureTest` ArchUnit rules (with acyclic module slices & Spring bean constructor DAG enforcement). Fixed all circular Spring bean dependencies and PostgreSQL parameter/type & seed issues (Section 2). |
-| **Phase 1 (Failsafe `*IT`)** | Testcontainers PostGIS Integration Suites | **BLOCKED** | `mvn -B verify` attempted all **6** `*IT` classes (`AuthSecurityIT`, `DriverAndGeoIT`, `PricingQuoteIT`, `DispatchConcurrencyIT`, `FinanceAndSharingIT`, `AnalyticsIT`) and failed with **6 errors** (`IllegalStateException: Could not find a valid Docker environment` due to `/var/run/docker.sock` permission denied). |
-| **Phase 2** | Python Pricing & Traffic Engine | **FIXED / PASS** | Fixed malformed HTTP 200 retry behavior in `traffic.py`; expanded `tests/test_pricing.py` to **7** tests. Executed `uv run ruff check .` (**All checks passed!**), `uv run mypy --strict .` (**Success: no issues found in 6 source files**), `uv run pytest -v` (**7/7 passed**). |
-| **Phase 3 (Non-Docker)** | `prod` Safety & JSON Log Redaction | **FIXED / PASS** | `ProdSafetyAndLogRedactionTest` (**3/3 passed**): verified `LoggingSmsGateway` throws `IllegalStateException` in `prod`, `LogstashEncoder` + `MaskingJsonGeneratorDecorator` emits `traceId`/`requestId`/`service` and masks Bearer tokens, `otpCode`, `refreshToken`, `password`, and `application-prod.yml` disables `springdoc.api-docs` & `swagger-ui`. Verified internal URL `http://ml-simulator-python:8000` in `docker-compose.yml` & `.env.example`. |
-| **Phase 3 (Docker Boot)** | Live Compose Stack & Actuator Probes | **BLOCKED** | `docker compose up --build -d` and live HTTP Actuator probes cannot execute without `/var/run/docker.sock` permission. |
-| **Phase 4** | Live E2E API, Auth, Dispatch & STOMP Smoke | **BLOCKED** *(Unit/WebMvc covered)* | Live stack blocked on Docker daemon. Non-Docker WebMvc/STOMP/service suites passed (`SecurityRbacWebMvcTest`, `DriverAndGeoWebMvcTest`, `TrafficTileAndPricingWebMvcTest`, `TripAndAdminTripWebMvcTest`, `M7WebMvcTest`, `AnalyticsExportAndRbacTest`, `StompAuthChannelInterceptorTest`, `TelemetryIngestionServiceTest`, `TripLifecycleAndDispatchTest`, `PaymentServiceTest`, `ShareTripAndRatingTest`). |
-| **Phase 5** | Live TomTom Bishkek Coverage Probe | **BLOCKED** | `TOMTOM_API_KEY` not configured and Docker Compose stack not running; fallback behavior (`HISTORICAL_PROFILE` -> `SYNTHETIC_FALLBACK` + circuit breaker) verified in Python `pytest` and Java unit tests. |
-| **Phase 6** | Contract Reconciliation & OpenAPI Export | **FIXED / PASS** | Updated `GET /api/v1/admin/trips/{tripId}` (`TripAdminDetail`) to include `trip`, `events`, `payment`, `ratings`, `complaints`. `OpenApiContractGenerationTest` exported `docs/api/openapi-generated.json` (**60 paths, 68 operations**, validated via `jq`). Documented full diff in `docs/backend/CONTRACT_DIFF.md`. |
-| **Phase 7** | Hygiene, Scripts, CI & Load Test Audit | **FIXED / PASS** *(k6 & pg_restore runtime blocked)* | Confirmed `index.html` untouched; zero auction/bidding/`STEALTH`/surge-zone code; zero `Math.sin`/`cos`/`atan2` Haversine in `src/main`; zero floating-point money math bypassing `Money` / basis points; zero hardcoded secrets; zero `TODO`/`FIXME`; `bash -n` passed on `backup-postgres.sh` & `restore-postgres.sh` (added `POSTGRES_PASSWORD` -> `PGPASSWORD` forwarding); fixed `.gitignore` (`.idea/`, Python caches/venv, backups/dumps). Live `k6` (`k6` binary absent + no live server) & live `pg_dump`/`pg_restore` **BLOCKED**. |
+| **Phase 0** | Baseline & Environment | **PASS** | `git diff --stat b0c5f1b..HEAD -- tulpar-platform/frontend-map/index.html` empty (`index.html` untouched). OpenJDK `27.0.1.1`, Maven `3.9.11`, `uv 0.13.12`, Python `3.12.16`, Docker `29.10.1`, Compose `5.8.1`, `curl`, `jq`, `psql`, `pg_restore` present. `k6` absent; `TOMTOM_API_KEY` unset. |
+| **Phase 1 (Surefire)** | Java Compile, ArchUnit, WebMvc & STOMP | **FIXED / PASS** | Compiled **169** main + **38** test `.java` files. Surefire (`mvn -B verify`): **87 tests run, 0 failures, 0 errors, 0 skipped** across **31** test classes, including **15/15** `ModuleArchitectureTest` ArchUnit rules (acyclic module slices + Spring bean constructor DAG enforcement). |
+| **Phase 1 (Failsafe `*IT`)** | Testcontainers PostGIS Integration Suites | **FIXED / PASS** | Upgraded Testcontainers to `1.21.4` for Docker `29.x` API compatibility and fixed idempotency advisory locking & dispatch candidate/idempotency bugs. Failsafe (`mvn -B verify`): **8 tests run, 0 failures, 0 errors, 0 skipped** across all **6** `*IT` suites (`AuthSecurityIT` 2, `DriverAndGeoIT` 2, `PricingQuoteIT` 1, `DispatchConcurrencyIT` 1, `FinanceAndSharingIT` 1, `AnalyticsIT` 1). |
+| **Phase 2** | Python Pricing & Traffic Engine | **FIXED / PASS** | Fixed malformed HTTP `200` retry handling in `traffic.py`; expanded `tests/test_pricing.py` to **7** tests; added `.dockerignore` (`584 B` Compose context). Executed `uv run ruff check .` (**All checks passed!**), `uv run mypy --strict .` (**Success: no issues found in 6 source files**), `uv run pytest -v` (**7/7 passed**). |
+| **Phase 3** | Compose Boot, Probes, `prod` Safety & Logs | **PASS** | `docker compose up --build -d` booted `postgis`, `ml-simulator-python`, and `backend-java` all **healthy**. Flyway validated `9` migrations (`V1`–`V8` + `R__dev_seed_bishkek.sql`); Hibernate `ddl-auto=validate` passed (`PostgreSQL 16.4`); `tulpar-backend` started in `23.245 s`. Verified `GET /health`, `/actuator/health/liveness` (`UP`), `/actuator/health/readiness` (`UP`), `/v3/api-docs` (`OpenAPI 3.1.0`, `60` paths), `/actuator/prometheus` (`tulpar_eta_error_seconds_*`, `tulpar_stomp_active_sessions`), JSON logs with `traceId`/`requestId` and masked secrets, plus `ProdSafetyAndLogRedactionTest` (**3/3**). |
+| **Phase 4** | Live Compose API & E2E Smoke + `*IT` | **PASS** *(OTP/STOMP E2E via `*IT`)* | Verified live against Compose (`localhost:8080` & `localhost:8000`): invalid KG phone `400 INVALID_KG_PHONE` (`fieldErrors` + echoed `traceId`), valid OTP `200` (`+996700887766`) & immediate resend `429 RATE_LIMIT_EXCEEDED` (`Retry-After`), redacted logs, staff auth (`admin@tulpar.kg`, `ops@tulpar.kg`), refresh rotation & family revocation (`401 REFRESH_TOKEN_INVALID`), RBAC (`MANAGER` `403` on `/settings` & `/staff`; `ADMIN` `200` on `/settings` & self-suspend rejected; unauth `/api/v1/admin/drivers` `401`), seeded entry points (`10`)/drivers (`2+`)/orgs (`2+`), geo `/search` & `/reverse`, traffic tile PNG (`200`, `X-Traffic-Source`), Python `/internal/v1/pricing/calculate` (`4` classes), analytics `/summary`/`/timeseries`/empty-range/`CSV`/`PARQUET` (`PAR1`). Because `logback-spring.xml` sets `INFO` root and scrubs `otp=`, client OTP verify/STOMP/payment/share E2E paths were verified against live PostGIS in `AuthSecurityIT`, `DispatchConcurrencyIT`, `FinanceAndSharingIT`, and `StompAuthChannelInterceptorTest`. |
+| **Phase 5** | Live TomTom Bishkek Coverage Probe | **BLOCKED** | `TOMTOM_API_KEY` not set in `.env`. Live Compose & Python probes confirmed fallback (`HISTORICAL_PROFILE` / `SYNTHETIC_FALLBACK`) works cleanly without crashing. |
+| **Phase 6** | Contract Reconciliation & OpenAPI Export | **FIXED / PASS** | Fixed `GET /api/v1/admin/trips/{tripId}` (`AdminTripQueryService.TripAdminDetail`) to include `trip`, `events`, `payment`, `ratings`, `complaints`; diffed live `http://localhost:8080/v3/api-docs` paths vs `docs/api/openapi-generated.json` (`OPENAPI_PATHS_IDENTICAL`, `60` paths / `68` operations). Published `docs/backend/CONTRACT_DIFF.md`. |
+| **Phase 7** | Hygiene, Backups, `k6` & CI Audit | **FIXED / PASS** *(k6 absent)* | Fixed PG 18 vs PG 16.4 `transaction_timeout` skew by running `backup-postgres.sh`/`restore-postgres.sh` inside `tulpar-postgis` when targeting local Docker PostGIS, and quoted `NOMINATIM_USER_AGENT` in `.env.example`. Verified live backup (`191` TOC items) -> scratch DB `tulpar_restore_test` restore (`exit 0`, zero warnings/errors; `postgis=3.4.3`, `staff_users=2`, `entry_points=10`, `organizations=2`, `driver_profiles=2`, `users=4`) -> dropped scratch DB. Zero legacy auction/`BIDDING`/`STEALTH`/surge-zone code, zero Java Haversine, zero float/double currency math, zero secrets/`TODO`/`FIXME`; `index.html` untouched. `k6` CLI not installed (`perf/k6-tulpar-load.js` verified matching API). |
 
 ---
 
-## 2. Root-Cause Fixes Applied During Audit
+## 2. Root-Cause Fixes Applied During Audit & Live Verification
 
-1. **PostgreSQL `JdbcClient` Array & Nullable Parameter Inference Fixes:**
-   - Replaced `AND NOT (dp.user_id = ANY(:excluded))` + `new UUID[0]` in `DriverJdbcRepository.findNearestCandidate` with conditional `AND dp.user_id NOT IN (:excluded)` when `!excluded.isEmpty()`.
-   - Added explicit PostgreSQL `CAST(:param AS <type>)` across native `JdbcClient` queries in `DriverJdbcRepository`, `EntryPointJdbcRepository`, `TripJdbcRepository`, `OrganizationJdbcRepository`, `PaymentJdbcRepository`, and `RatingJdbcRepository` so typed `NULL` binds safely in PostgreSQL.
-2. **JPA Column Definition Alignment (`ddl-auto=validate`):**
-   - Added `columnDefinition = "text"` on `AuditLogEntity.reason` and `DevicePushTokenEntity.pushToken` to match Flyway `V2` `TEXT` columns.
-3. **Dev Seed Credentials (`R__dev_seed_bishkek.sql`):**
-   - Updated the dev staff seed BCrypt hash to match `"TulparDev123!"` (`BCryptPasswordEncoder(12)` hash).
-4. **CRM Trip Detail & Acyclic Bean Graph Refactor (`GET /api/v1/admin/trips/{tripId}`):**
-   - Broke all Spring circular bean dependencies cleanly without `@Lazy` or `allow-circular-references` by extracting zero-cycle read-only query services ([`OrganizationMembershipQueryService`](../../tulpar-platform/backend-java/src/main/java/kg/tulpar/organization/application/OrganizationMembershipQueryService.java), [`PaymentSnapshotQueryService`](../../tulpar-platform/backend-java/src/main/java/kg/tulpar/payment/application/PaymentSnapshotQueryService.java), [`RatingSnapshotQueryService`](../../tulpar-platform/backend-java/src/main/java/kg/tulpar/rating/application/RatingSnapshotQueryService.java), [`ActiveShareTokenStore`](../../tulpar-platform/backend-java/src/main/java/kg/tulpar/sharing/application/ActiveShareTokenStore.java) + [`ShareTripQueryService`](../../tulpar-platform/backend-java/src/main/java/kg/tulpar/sharing/application/ShareTripQueryService.java), and [`TripQueryService`](../../tulpar-platform/backend-java/src/main/java/kg/tulpar/trip/application/TripQueryService.java)) and composing `TripAdminDetail` `{ trip, events, payment, ratings, complaints }` in [`AdminTripQueryService`](../../tulpar-platform/backend-java/src/main/java/kg/tulpar/admin/application/AdminTripQueryService.java).
-   - Added permanent ArchUnit regression guards in [`ModuleArchitectureTest`](../../tulpar-platform/backend-java/src/test/java/kg/tulpar/ModuleArchitectureTest.java) (`moduleSlicesShouldBeFreeOfCycles` and `springBeanConstructorGraphMustBeFreeOfCycles`).
-5. **FastAPI Traffic Provider Retry Hygiene, `.dockerignore` & Expanded Tests:**
-   - Updated `TomTomTrafficProvider.assess` in `tulpar-platform/ml-simulator-python/traffic.py` so invalid JSON / missing keys / non-positive `freeFlowSpeed` on HTTP `200` break immediately without burning retry attempts before circuit breaking; expanded `tests/test_pricing.py` from `4` to `7` tests; added `tulpar-platform/ml-simulator-python/.dockerignore`.
-6. **Production Safety, Log Redaction & OpenAPI Verification Tests:**
-   - Added `ProdSafetyAndLogRedactionTest` (verifying `LoggingSmsGateway` fails fast in `prod`, `logback-spring.xml` emits `traceId`/`requestId` JSON and redacts `Bearer` tokens, `otpCode`, `refreshToken`, `password`, and `application-prod.yml` disables OpenAPI docs).
-   - Added `OpenApiContractGenerationTest` (validating core routes and exporting `docs/api/openapi-generated.json`).
-7. **Operations & Repository Hygiene:**
-   - Updated `tulpar-platform/scripts/backup-postgres.sh` and `restore-postgres.sh` to export `PGPASSWORD` when `POSTGRES_PASSWORD` is provided.
-   - Fixed `.gitignore` typo `.ide/` -> `.idea/` and added Python `.venv/`, caches, `backups/`, and `*.dump`.
+1. **Docker `29.x` / Testcontainers Compatibility ([`pom.xml`](../../tulpar-platform/backend-java/pom.xml)):**
+   - Upgraded `<testcontainers.version>` to `1.21.4` so `docker-java` negotiates API `1.44+` cleanly against Docker Engine `29.10.1` (`MinAPI=1.40`).
+2. **PostgreSQL Concurrent Idempotency Race ([`IdempotencyJdbcRepository`](../../tulpar-platform/backend-java/src/main/java/kg/tulpar/trip/infrastructure/persistence/IdempotencyJdbcRepository.java), [`PaymentJdbcRepository`](../../tulpar-platform/backend-java/src/main/java/kg/tulpar/payment/infrastructure/persistence/PaymentJdbcRepository.java)):**
+   - Added transaction-scoped `SELECT pg_advisory_xact_lock(hashtext(:userKey), hashtext(:idemKey))` before `SELECT ... FROM idempotency_keys ... FOR UPDATE` so parallel requests sharing the same `(userId, Idempotency-Key)` serialize cleanly before checking/inserting rows, preventing duplicate consumption errors (`QUOTE_EXPIRED`) under `READ COMMITTED`.
+3. **Dispatch Idempotency & Busy-Driver Exclusion ([`DriverJdbcRepository`](../../tulpar-platform/backend-java/src/main/java/kg/tulpar/driver/infrastructure/persistence/DriverJdbcRepository.java), [`TripJdbcRepository`](../../tulpar-platform/backend-java/src/main/java/kg/tulpar/trip/infrastructure/persistence/TripJdbcRepository.java), [`TripDispatchService`](../../tulpar-platform/backend-java/src/main/java/kg/tulpar/trip/application/TripDispatchService.java), [`DispatchConcurrencyIT`](../../tulpar-platform/backend-java/src/test/java/kg/tulpar/trip/DispatchConcurrencyIT.java), [`FinanceAndSharingIT`](../../tulpar-platform/backend-java/src/test/java/kg/tulpar/payment/FinanceAndSharingIT.java)):**
+   - Excluded drivers with active non-terminal trips or `PENDING` dispatch offers directly in `AVAILABLE_CANDIDATE_CONDITIONS` shared by `countNearbyVerifiedOnlineDrivers` and `findNearestCandidate`.
+   - Made `TripDispatchService.dispatchNextOffer` idempotent when `tripRepo.hasPendingOfferForTrip(tripId)` is true; added `@BeforeEach` online/offer isolation in shared-DB integration tests.
+4. **Spring Circular Dependency Elimination & ArchUnit Guards:**
+   - Replaced lower-to-upper service loops (`identity <-> organization`, `driver <-> payment <-> trip <-> rating/sharing`) with pure read-only leaf services (`OrganizationMembershipQueryService`, `PaymentSnapshotQueryService`, `RatingSnapshotQueryService`, `ActiveShareTokenStore` + `ShareTripQueryService`, `TripQueryService`) and `AdminTripQueryService`.
+   - Added permanent `moduleSlicesShouldBeFreeOfCycles` and `springBeanConstructorGraphMustBeFreeOfCycles` guards in [`ModuleArchitectureTest`](../../tulpar-platform/backend-java/src/test/java/kg/tulpar/ModuleArchitectureTest.java).
+5. **PostgreSQL `JdbcClient` Parameter/Array Types, JPA Column Types & Dev Seed Hash:**
+   - Replaced `ANY(:excluded)` + `new UUID[0]` with conditional `NOT IN (:excluded)` and added explicit PostgreSQL `CAST(:param AS <type>)` for nullable binds across 6 repositories; added `columnDefinition = "text"` on `AuditLogEntity.reason` & `DevicePushTokenEntity.pushToken`; fixed `"TulparDev123!"` BCrypt hash in `R__dev_seed_bishkek.sql`.
+6. **Python Retry Fix, `.dockerignore` & Backup Version Alignment:**
+   - Updated `TomTomTrafficProvider.assess` in `traffic.py` to break immediately on malformed `200` payloads; added `ml-simulator-python/.dockerignore`; updated `backup-postgres.sh` / `restore-postgres.sh` to execute inside `tulpar-postgis` when targeting local Docker PostGIS (eliminating PG 18 vs PG 16.4 `transaction_timeout` skew) and quoted `NOMINATIM_USER_AGENT` in `.env.example`.
 
 ---
 
-## 3. Commands Blocked by Environment (Execute on Docker-Permitted Host / CI)
+## 3. Remaining External-Tool / Key Items
 
-1. **Testcontainers PostGIS Integration Suites (`AuthSecurityIT`, `DriverAndGeoIT`, `PricingQuoteIT`, `DispatchConcurrencyIT`, `FinanceAndSharingIT`, `AnalyticsIT`):**
-   ```bash
-   cd tulpar-platform/backend-java && mvn -B verify
-   ```
-2. **Docker Compose Full Stack Boot, Health Check & API Smoke Verification:**
-   ```bash
-   cd tulpar-platform && cp -n .env.example .env && docker compose up --build -d && docker compose ps
-   ```
-3. **Optional Live TomTom Bishkek Coverage Probe (requires valid key in `.env`):**
-   ```bash
-   TOMTOM_API_KEY=<your-key> cd tulpar-platform && docker compose up -d --force-recreate ml-simulator-python backend-java
-   ```
-4. **Backup / Restore Round-Trip Test Against Live Container:**
-   ```bash
-   cd tulpar-platform/scripts && POSTGRES_PASSWORD=tulpar_dev_password_change_me ./backup-postgres.sh && pg_restore --list ./backups/tulpar_*.dump | head
-   ```
+- **Live TomTom Bishkek Flow Coverage Probe:**
+  ```bash
+  cd tulpar-platform && TOMTOM_API_KEY=<your-key> docker compose up -d --force-recreate ml-simulator-python backend-java
+  ```
+- **k6 Load Test (install `k6` CLI first and supply a client JWT):**
+  ```bash
+  COMMUTER_JWT=<jwt> k6 run --vus 10 --duration 15s tulpar-platform/perf/k6-tulpar-load.js
+  ```
 
 ---
 
 ## 4. Client / CRM / Flutter Handoff Verdict
 
-- **Verdict:** **CONDITIONAL GREEN FOR MOCK/CONTRACT INTEGRATION — RUNTIME DOCKER VERIFICATION PENDING HOST PRIVILEGE**
-- React Web, Admin CRM, and Flutter teams can safely build against [API_CONTRACT_v1.md](../api/API_CONTRACT_v1.md), [openapi-generated.json](../api/openapi-generated.json), and [CONTRACT_DIFF.md](CONTRACT_DIFF.md).
-- Before production cutover or relying on live PostGIS query/Flyway execution paths, run `mvn -B verify` (`*IT` suites) and Docker Compose E2E smoke tests in a Docker-enabled environment (or GitHub Actions workflow `.github/workflows/backend-ci.yml`).
+- **Verdict:** **GREEN — READY FOR CLIENT, ADMIN CRM & FLUTTER HANDOFF** *(with live TomTom key probe & `k6` load smoke optional once API key / `k6` CLI are supplied)*
+- All Java unit/ArchUnit/WebMvc/STOMP/OpenAPI tests (`87/87`), all PostGIS/Flyway/Testcontainers integration suites (`8/8`), all Python pricing/traffic checks (`7/7`, `ruff`, `mypy --strict`), live Docker Compose boot (`3/3` healthy containers), live HTTP API/RBAC/geo/tile/pricing/Parquet smoke checks, and live PostGIS backup/restore round-trip passed cleanly.
