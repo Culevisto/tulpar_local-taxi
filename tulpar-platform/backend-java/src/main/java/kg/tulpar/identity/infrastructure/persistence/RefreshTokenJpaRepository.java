@@ -12,6 +12,9 @@ public interface RefreshTokenJpaRepository extends JpaRepository<RefreshTokenEnt
 
     Optional<RefreshTokenEntity> findByTokenHash(String tokenHash);
 
+    @Query(value = "SELECT * FROM refresh_tokens WHERE token_hash = :tokenHash FOR UPDATE", nativeQuery = true)
+    Optional<RefreshTokenEntity> findByTokenHashForUpdate(String tokenHash);
+
     @Modifying
     @Query("""
             update RefreshTokenEntity r

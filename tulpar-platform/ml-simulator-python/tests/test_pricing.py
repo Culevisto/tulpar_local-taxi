@@ -350,3 +350,59 @@ def test_fastapi_rejects_invalid_stop_counts_coords_and_timestamps() -> None:
     )
     assert r_bad.status_code == 422
 
+
+def test_tomtom_redacts_api_key_in_logs_and_traffic_service_handles_exceptions(
+    caplog: object,
+) -> None:
+    import logging
+
+    import pytest
+
+    assert isinstance(caplog, pytest.LogCaptureFixture)
+    caplog.set_level(logging.WARNING)
+    secret_key = "SUPER-SECRET-TOMTOM-KEY-999"
+
+    def failing_handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("timeout", request=request)
+
+    provider = TomTomTrafficProvider(
+        api_key=secret_key,
+        http_client=httpx.Client(transport=httpx.MockTransport(failing_handler)),
+    )
+    res = TrafficService(
+        providers=[provider],
+        fallback=SyntheticTrafficProvider(),
+    ).evaluate([ASANBAY, CHUY], datetime(2026, 12, 18, 12, 30, tzinfo=UTC))
+    assert res.traffic_source == TrafficSource.SYNTHETIC_FALLBACK
+    assert secret_key not in caplog.text
+
+    class BrokenProvider:
+        def assess(
+            self, stops: list[CoordinatePoint], timestamp_utc: datetime
+        ) -> None:
+            raise RuntimeError("boom")
+
+    safe_res = TrafficService(
+        providers=[BrokenProvider()],
+        fallback=SyntheticTrafficProvider(),
+    ).evaluate([ASANBAY, CHUY], datetime(2026, 12, 18, 12, 30, tzinfo=UTC))
+    assert safe_res.traffic_source == TrafficSource.SYNTHETIC_FALLBACK
+
+
+def test_osrm_does_not_retry_client_4xx() -> None:
+    attempts = 0
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        return httpx.Response(status_code=400, text="Bad request")
+
+    router = OsrmRouter(
+        osrm_url="http://osrm.local",
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+    route = router.route([ASANBAY, CHUY])
+    assert route.used_fallback is True
+    assert attempts == 1
+
+

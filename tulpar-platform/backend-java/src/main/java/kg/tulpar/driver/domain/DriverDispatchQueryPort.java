@@ -4,6 +4,7 @@ import kg.tulpar.common.domain.GeoPoint;
 import kg.tulpar.common.domain.enums.CarClass;
 
 import java.time.Instant;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -44,6 +45,12 @@ public interface DriverDispatchQueryPort {
     }
 
     int countNearbyVerifiedOnlineDrivers(GeoPoint pickup, CarClass carClass, boolean womenOnly, int radiusMeters);
+
+    Map<CarClass, Integer> countNearbyVerifiedOnlineDriversByClass(
+            GeoPoint pickup,
+            boolean womenOnly,
+            int radiusMeters
+    );
 
     Optional<CandidateDriver> findNearestCandidate(
             GeoPoint pickup,

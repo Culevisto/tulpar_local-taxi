@@ -196,10 +196,8 @@ public class ShareTripService {
         if (rawToken == null) {
             return;
         }
-        TripStatus status = tripQueryPort.findAuthorizationSnapshot(event.tripId())
-                .map(TripQueryPort.TripAuthorizationSnapshot::status)
-                .orElse(TripStatus.IN_PROGRESS);
-        if (status.isTerminal()) {
+        TripStatus status = event.status();
+        if (status == null || status.isTerminal()) {
             return;
         }
         StompTrackUpdate msg = new StompTrackUpdate(

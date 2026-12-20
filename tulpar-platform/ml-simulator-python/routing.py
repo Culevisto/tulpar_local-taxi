@@ -1,9 +1,10 @@
-"""OSRM routing client with TTL caching and Bishkek Manhattan road-factor fallback."""
+"""OSRM routing client with thread-safe TTL caching and Bishkek Manhattan road-factor fallback."""
 
 from __future__ import annotations
 
 import logging
 import math
+import threading
 import time
 from dataclasses import dataclass
 from typing import Protocol
@@ -69,7 +70,7 @@ def haversine_meters(a: CoordinatePoint, b: CoordinatePoint) -> float:
 
 
 class OsrmRouter:
-    """Calls self-hosted OSRM with 60s rounded cache and deterministic Manhattan fallback."""
+    """Calls self-hosted OSRM with thread-safe 60s rounded cache and Manhattan fallback."""
 
     def __init__(
         self,
@@ -78,22 +79,32 @@ class OsrmRouter:
         cache_ttl_seconds: float = DEFAULT_ROUTE_CACHE_TTL_SECONDS,
     ) -> None:
         self._osrm_url = osrm_url.rstrip("/")
-        self._client = http_client or httpx.Client(timeout=2.0)
+        self._owns_client = http_client is None
+        self._client = http_client or httpx.Client(
+            timeout=httpx.Timeout(1.2, connect=0.6)
+        )
         self._cache_ttl = cache_ttl_seconds
         self._cache: dict[str, tuple[float, RouteResult]] = {}
+        self._lock = threading.Lock()
 
     def route(self, stops: list[CoordinatePoint]) -> RouteResult:
         cache_key = ";".join(f"{round(s.lat, 4)},{round(s.lng, 4)}" for s in stops)
         now = time.monotonic()
-        cached = self._cache.get(cache_key)
-        if cached is not None and cached[0] > now:
-            return cached[1]
+        with self._lock:
+            cached = self._cache.get(cache_key)
+            if cached is not None and cached[0] > now:
+                return cached[1]
 
         result = self._query_osrm_with_retry(stops)
-        if len(self._cache) >= MAX_CACHE_ENTRIES:
-            self._cache.clear()
-        self._cache[cache_key] = (now + self._cache_ttl, result)
+        with self._lock:
+            if len(self._cache) >= MAX_CACHE_ENTRIES:
+                self._cache.clear()
+            self._cache[cache_key] = (time.monotonic() + self._cache_ttl, result)
         return result
+
+    def close(self) -> None:
+        if self._owns_client:
+            self._client.close()
 
     def _query_osrm_with_retry(self, stops: list[CoordinatePoint]) -> RouteResult:
         if not self._osrm_url:
@@ -121,10 +132,15 @@ class OsrmRouter:
                             route_polyline=geometry,
                             used_fallback=False,
                         )
+                    break
+                if response.status_code < 500:
+                    logger.warning("OSRM rejected route with HTTP %d", response.status_code)
+                    break
             except (httpx.HTTPError, KeyError, ValueError, TypeError) as exc:
                 if attempt == 1:
                     logger.warning(
-                        "OSRM routing failed (%s); falling back to Manhattan factor", exc
+                        "OSRM routing failed (%s); falling back to Manhattan factor",
+                        type(exc).__name__,
                     )
 
         return self._manhattan_fallback(stops)

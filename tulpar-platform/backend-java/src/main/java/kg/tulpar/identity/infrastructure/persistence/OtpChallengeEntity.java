@@ -81,7 +81,9 @@ public class OtpChallengeEntity {
     }
 
     public void incrementAttempts() {
-        this.attempts += 1;
+        if (this.attempts < MAX_ATTEMPTS) {
+            this.attempts += 1;
+        }
     }
 
     public void markConsumed(Instant now) {

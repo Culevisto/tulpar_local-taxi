@@ -11,21 +11,17 @@ import kg.tulpar.common.domain.enums.CongestionLevel;
 import kg.tulpar.common.domain.enums.OrderType;
 import kg.tulpar.common.domain.enums.StopType;
 import kg.tulpar.common.domain.enums.TrafficSource;
-import kg.tulpar.driver.domain.DriverDispatchQueryPort;
-import kg.tulpar.geo.domain.EntryPointQueryPort;
-import kg.tulpar.identity.domain.UserQueryPort;
-import kg.tulpar.organization.domain.OrganizationQueryPort;
 import kg.tulpar.pricing.domain.PricingEngineClientPort;
 import kg.tulpar.pricing.domain.PricingQuotePort;
 import kg.tulpar.pricing.domain.QuoteTtlProvider;
 import kg.tulpar.pricing.infrastructure.persistence.PriceQuoteJdbcRepository;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @Service
@@ -73,33 +69,23 @@ public class PricingService {
     private final PricingEngineClientPort engineClient;
     private final PriceQuoteJdbcRepository quoteRepository;
     private final QuoteTtlProvider quoteTtlProvider;
-    private final UserQueryPort userQueryPort;
-    private final OrganizationQueryPort organizationQueryPort;
-    private final EntryPointQueryPort entryPointQueryPort;
-    private final DriverDispatchQueryPort driverDispatchQueryPort;
+    private final PricingLookupTxHelper lookupTxHelper;
     private final TimeProvider timeProvider;
 
     public PricingService(
             PricingEngineClientPort engineClient,
             PriceQuoteJdbcRepository quoteRepository,
             QuoteTtlProvider quoteTtlProvider,
-            UserQueryPort userQueryPort,
-            OrganizationQueryPort organizationQueryPort,
-            EntryPointQueryPort entryPointQueryPort,
-            DriverDispatchQueryPort driverDispatchQueryPort,
+            PricingLookupTxHelper lookupTxHelper,
             TimeProvider timeProvider
     ) {
         this.engineClient = engineClient;
         this.quoteRepository = quoteRepository;
         this.quoteTtlProvider = quoteTtlProvider;
-        this.userQueryPort = userQueryPort;
-        this.organizationQueryPort = organizationQueryPort;
-        this.entryPointQueryPort = entryPointQueryPort;
-        this.driverDispatchQueryPort = driverDispatchQueryPort;
+        this.lookupTxHelper = lookupTxHelper;
         this.timeProvider = timeProvider;
     }
 
-    @Transactional
     public QuoteResponse createQuote(
             UUID commuterId,
             OrderType orderType,
@@ -108,19 +94,11 @@ public class PricingService {
             CarClass requestedCarClass,
             List<QuoteStopInput> rawStops
     ) {
-        UserQueryPort.UserSnapshot commuter = userQueryPort.findById(commuterId)
-                .orElseThrow(() -> new TulparException(ErrorCode.RESOURCE_NOT_FOUND, "Commuter account not found."));
-
-        if (womenOnly && !commuter.isWomenOptionEligible()) {
-            throw new TulparException(
-                    ErrorCode.WOMEN_OPTION_NOT_ELIGIBLE,
-                    "The WOMEN safety option is restricted to female-registered accounts."
-            );
-        }
-
-        UUID resolvedOrgId = validateAndResolveOrganization(commuterId, orderType, organizationId);
         List<QuoteStopInput> orderedStops = validateAndSortStops(orderType, rawStops);
-        List<PricingQuotePort.QuoteStopSnapshot> stopSnapshots = enrichStopsWithEntryPoints(orderedStops);
+        PricingLookupTxHelper.PreparedQuoteContext ctx = lookupTxHelper.prepareContext(
+                commuterId, orderType, organizationId, womenOnly, orderedStops);
+        UUID resolvedOrgId = ctx.resolvedOrganizationId();
+        List<PricingQuotePort.QuoteStopSnapshot> stopSnapshots = ctx.stopSnapshots();
 
         List<CarClass> targetClasses = requestedCarClass != null
                 ? List.of(requestedCarClass)
@@ -135,15 +113,14 @@ public class PricingService {
                 engineClient.calculate(engineStops, targetClasses, orderType, now);
 
         Instant expiresAt = now.plusSeconds(Math.max(60, quoteTtlProvider.quoteTtlSeconds()));
-        GeoPoint pickup = new GeoPoint(stopSnapshots.getFirst().lat(), stopSnapshots.getFirst().lng());
+        Map<CarClass, Integer> nearbyByClass = ctx.nearbyDriversByClass();
 
         List<PriceQuoteJdbcRepository.NewQuoteRecord> toInsert = new ArrayList<>();
         List<ClassQuoteView> views = new ArrayList<>();
 
         for (PricingEngineClientPort.EngineEstimate est : calculation.estimates()) {
             UUID quoteId = UUID.randomUUID();
-            int nearby = driverDispatchQueryPort.countNearbyVerifiedOnlineDrivers(
-                    pickup, est.carClass(), womenOnly, NEARBY_DRIVER_SEARCH_RADIUS_METERS);
+            int nearby = nearbyByClass.getOrDefault(est.carClass(), 0);
             int pickupEtaSeconds = estimatePickupEta(nearby, calculation.congestionRatio());
 
             toInsert.add(new PriceQuoteJdbcRepository.NewQuoteRecord(
@@ -184,19 +161,6 @@ public class PricingService {
                 expiresAt,
                 views
         );
-    }
-
-    private UUID validateAndResolveOrganization(UUID commuterId, OrderType orderType, UUID organizationId) {
-        if (orderType == OrderType.B2B_BATCH) {
-            if (organizationId == null || !organizationQueryPort.isActiveMember(commuterId, organizationId)) {
-                throw new TulparException(
-                        ErrorCode.B2B_ORG_MEMBERSHIP_REQUIRED,
-                        "Active B2B organization membership is required for B2B_BATCH orders."
-                );
-            }
-            return organizationId;
-        }
-        return null;
     }
 
     private List<QuoteStopInput> validateAndSortStops(OrderType orderType, List<QuoteStopInput> rawStops) {
@@ -249,23 +213,6 @@ public class PricingService {
             }
         }
         return sorted;
-    }
-
-    private List<PricingQuotePort.QuoteStopSnapshot> enrichStopsWithEntryPoints(List<QuoteStopInput> stops) {
-        List<PricingQuotePort.QuoteStopSnapshot> snapshots = new ArrayList<>(stops.size());
-        for (QuoteStopInput s : stops) {
-            String barrierSnapshot = null;
-            if (s.entryPointId() != null) {
-                EntryPointQueryPort.EntryPointSnapshot ep = entryPointQueryPort.findActiveById(s.entryPointId())
-                        .orElseThrow(() -> new TulparException(
-                                ErrorCode.RESOURCE_NOT_FOUND, "Referenced EntryPoint not found."));
-                barrierSnapshot = ep.barrierCode();
-            }
-            snapshots.add(new PricingQuotePort.QuoteStopSnapshot(
-                    s.sequence(), s.type(), s.lat(), s.lng(), s.address().trim(), s.entryPointId(), barrierSnapshot
-            ));
-        }
-        return snapshots;
     }
 
     private int estimatePickupEta(int nearbyDrivers, double congestionRatio) {

@@ -10,19 +10,24 @@ import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.validation.FieldError;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
+import org.springframework.web.bind.ServletRequestBindingException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.util.List;
 import java.util.Locale;
@@ -90,7 +95,8 @@ public class GlobalExceptionHandler {
             HttpMessageNotReadableException.class,
             MissingServletRequestParameterException.class,
             MissingRequestHeaderException.class,
-            MethodArgumentTypeMismatchException.class
+            MethodArgumentTypeMismatchException.class,
+            ServletRequestBindingException.class
     })
     public ResponseEntity<ProblemDetailResponse> handleMalformedRequest(Exception ex) {
         String detail = switch (ex) {
@@ -100,9 +106,28 @@ public class GlobalExceptionHandler {
                     "Missing required header: " + missingHeader.getHeaderName();
             case MethodArgumentTypeMismatchException mismatch ->
                     "Invalid value for parameter: " + mismatch.getName();
+            case ServletRequestBindingException binding ->
+                    binding.getMessage() != null ? binding.getMessage() : "Invalid request binding.";
             default -> "Malformed JSON request payload.";
         };
         return problemResponse(ErrorCode.VALIDATION_ERROR, detail, List.of());
+    }
+
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<ProblemDetailResponse> handleNotFound(NoResourceFoundException ex) {
+        return problemResponse(ErrorCode.RESOURCE_NOT_FOUND, "Endpoint or resource not found.", null);
+    }
+
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<ProblemDetailResponse> handleMethodNotSupported(HttpRequestMethodNotSupportedException ex) {
+        return httpStatusProblem(HttpStatus.METHOD_NOT_ALLOWED, ErrorCode.VALIDATION_ERROR,
+                "HTTP method " + ex.getMethod() + " is not supported for this endpoint.");
+    }
+
+    @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+    public ResponseEntity<ProblemDetailResponse> handleUnsupportedMediaType(HttpMediaTypeNotSupportedException ex) {
+        return httpStatusProblem(HttpStatus.UNSUPPORTED_MEDIA_TYPE, ErrorCode.VALIDATION_ERROR,
+                "Unsupported Content-Type media type.");
     }
 
     @ExceptionHandler(AuthenticationException.class)
@@ -129,6 +154,18 @@ public class GlobalExceptionHandler {
         if (msg.contains("ratings") && msg.contains("trip_id")) {
             return problemResponse(ErrorCode.RATING_ALREADY_SUBMITTED, "Rating already submitted for this trip.", null);
         }
+        if (msg.contains("idempotency_keys")) {
+            return problemResponse(ErrorCode.IDEMPOTENCY_CONFLICT, "Concurrent idempotency key conflict.", null);
+        }
+        if (msg.contains("plate_number") || msg.contains("vehicles_driver_user_id")) {
+            return problemResponse(ErrorCode.VALIDATION_ERROR, "Vehicle plate number or driver profile conflict.", null);
+        }
+        if (msg.contains("staff_users")) {
+            return problemResponse(ErrorCode.VALIDATION_ERROR, "Staff account with this email already exists.", null);
+        }
+        if (msg.contains("users_phone")) {
+            return problemResponse(ErrorCode.VALIDATION_ERROR, "Account with this phone number already exists.", null);
+        }
         log.warn("Unhandled data integrity violation", ex);
         return problemResponse(ErrorCode.VALIDATION_ERROR, "Request conflicts with existing data constraints.", null);
     }
@@ -137,6 +174,24 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ProblemDetailResponse> handleUnexpected(Exception ex) {
         log.error("Unhandled unexpected exception", ex);
         return problemResponse(ErrorCode.INTERNAL_SERVER_ERROR, "An unexpected internal error occurred.", null);
+    }
+
+    private ResponseEntity<ProblemDetailResponse> httpStatusProblem(
+            HttpStatus status,
+            ErrorCode code,
+            String detail
+    ) {
+        ProblemDetailResponse body = new ProblemDetailResponse(
+                code.typeUri(),
+                status.getReasonPhrase(),
+                status.value(),
+                detail,
+                code.name(),
+                resolveTraceId(),
+                timeProvider.now(),
+                null
+        );
+        return ResponseEntity.status(status).contentType(MediaType.APPLICATION_PROBLEM_JSON).body(body);
     }
 
     private ResponseEntity<ProblemDetailResponse> problemResponse(

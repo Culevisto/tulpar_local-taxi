@@ -11,12 +11,15 @@ import kg.tulpar.common.domain.enums.CarClass;
 import kg.tulpar.common.domain.enums.DriverVerification;
 import kg.tulpar.common.domain.enums.UserRole;
 import kg.tulpar.common.infrastructure.TulparProperties;
-import kg.tulpar.driver.application.DriverService;
+import kg.tulpar.driver.application.DriverOnboardingService;
+import kg.tulpar.admin.application.AdminDriverModerationService;
+import kg.tulpar.admin.application.AdminEntryPointService;
 import kg.tulpar.driver.domain.DriverAdminPort;
 import kg.tulpar.driver.domain.DriverDispatchQueryPort;
 import kg.tulpar.geo.api.GeoController;
 import kg.tulpar.geo.application.GeoQueryService;
 import kg.tulpar.geo.application.TrafficTileService;
+import kg.tulpar.geo.domain.EntryPointAdminPort;
 import kg.tulpar.geo.domain.EntryPointQueryPort;
 import kg.tulpar.geo.domain.GeocodingPort;
 import kg.tulpar.identity.infrastructure.security.JwtTokenService;
@@ -103,7 +106,10 @@ class DriverAndGeoWebMvcTest {
     private JwtTokenService jwtTokenService;
 
     @MockitoBean
-    private DriverService driverService;
+    private DriverOnboardingService driverOnboardingService;
+
+    @MockitoBean
+    private AdminDriverModerationService adminDriverModerationService;
 
     @MockitoBean
     private GeoQueryService geoQueryService;
@@ -113,6 +119,9 @@ class DriverAndGeoWebMvcTest {
 
     @MockitoBean
     private EntryPointQueryPort entryPointPort;
+
+    @MockitoBean
+    private AdminEntryPointService adminEntryPointService;
 
     @Test
     void enforcesRoleMatrixAcrossDriverGeoAndCrmDriverEndpoints() throws Exception {
@@ -154,13 +163,13 @@ class DriverAndGeoWebMvcTest {
                 .andExpect(jsonPath("$.items[0].title").value("Асанбай"));
 
         // DRIVER can PUT /drivers/me/profile
-        var profileView = new DriverService.DriverProfileView(
+        var profileView = new DriverOnboardingService.DriverProfileView(
                 driverId, DriverVerification.PENDING_VERIFICATION, null, false, false,
                 "KG-12345678", 5.0, 0, 0L, "KGS",
                 new DriverDispatchQueryPort.VehicleSnapshot(
                         UUID.randomUUID(), "Toyota", "Camry", 2020, "White", "01KG 482 ABC",
                         CarClass.COMFORT, false));
-        when(driverService.upsertMyProfile(
+        when(driverOnboardingService.upsertMyProfile(
                 eq(driverId), eq("KG-12345678"), eq("Toyota"), eq("Camry"),
                 eq(2020), eq("White"), eq("01KG 482 ABC"), eq(CarClass.COMFORT)))
                 .thenReturn(profileView);
@@ -186,7 +195,7 @@ class DriverAndGeoWebMvcTest {
                 .andExpect(jsonPath("$.vehicle.carClass").value("COMFORT"));
 
         // MANAGER can list and verify drivers
-        when(driverService.listDrivers(any(), any(), any(), any(), any()))
+        when(adminDriverModerationService.listDrivers(any(), any(), any(), any(), any()))
                 .thenReturn(new CursorPage<>(List.of(), new PageInfo(null, false, 20)));
         mockMvc.perform(get("/api/v1/admin/drivers")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + managerJwt))
@@ -196,7 +205,7 @@ class DriverAndGeoWebMvcTest {
                 driverId, "+996700111222", "Timur", "Bekov", DriverVerification.VERIFIED,
                 null, false, true, "KG-12345678", 5.0, 0, 0L, "KGS",
                 profileView.vehicle(), List.of(), Instant.now());
-        when(driverService.setWomenVerified(driverId, true, "In-person verification completed"))
+        when(adminDriverModerationService.setWomenVerified(driverId, true, "In-person verification completed"))
                 .thenReturn(detail);
 
         mockMvc.perform(patch("/api/v1/admin/drivers/{driverId}/women-verified", driverId)

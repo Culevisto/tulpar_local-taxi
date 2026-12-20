@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import threading
 import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -19,6 +20,7 @@ SEGMENT_CACHE_TTL_SECONDS = 120.0
 CIRCUIT_COOLDOWN_SECONDS = 60.0
 CIRCUIT_FAILURE_THRESHOLD = 3
 MAX_CACHE_ENTRIES = 512
+TOMTOM_FLOW_URL = "https://api.tomtom.com/traffic/services/4/flowSegmentData/absolute/10/json"
 
 
 @dataclass(frozen=True)
@@ -50,7 +52,7 @@ def _clamp_ratio(ratio: float) -> float:
 
 
 class TomTomTrafficProvider:
-    """Queries TomTom Flow Segment Data with grid-cell caching and circuit breaker."""
+    """Queries TomTom Flow Segment Data with thread-safe grid-cell caching and circuit breaker."""
 
     def __init__(
         self,
@@ -59,11 +61,13 @@ class TomTomTrafficProvider:
         cache_ttl_seconds: float = SEGMENT_CACHE_TTL_SECONDS,
     ) -> None:
         self._api_key = api_key.strip()
+        self._owns_client = http_client is None
         self._client = http_client or httpx.Client(
-            timeout=httpx.Timeout(2.5, connect=1.5)
+            timeout=httpx.Timeout(1.5, connect=0.8)
         )
         self._cache_ttl = cache_ttl_seconds
         self._cache: dict[str, tuple[float, TrafficAssessment]] = {}
+        self._lock = threading.Lock()
         self._consecutive_failures = 0
         self._circuit_open_until = 0.0
 
@@ -73,31 +77,36 @@ class TomTomTrafficProvider:
         if not self._api_key:
             return None
 
-        now = time.monotonic()
-        if now < self._circuit_open_until:
-            return None
-
         midpoint = self._midpoint(stops)
         grid_key = f"{round(midpoint.lat, 3)}:{round(midpoint.lng, 3)}"
-        cached = self._cache.get(grid_key)
-        if cached is not None and cached[0] > now:
-            return cached[1]
+        now = time.monotonic()
 
-        url = (
-            "https://api.tomtom.com/traffic/services/4/flowSegmentData/absolute/10/json"
-            f"?point={midpoint.lat:.5f},{midpoint.lng:.5f}&unit=KMPH&key={self._api_key}"
-        )
+        with self._lock:
+            if now < self._circuit_open_until:
+                return None
+            cached = self._cache.get(grid_key)
+            if cached is not None and cached[0] > now:
+                return cached[1]
+
+        params = {
+            "point": f"{midpoint.lat:.5f},{midpoint.lng:.5f}",
+            "unit": "KMPH",
+            "key": self._api_key,
+        }
 
         for attempt in range(2):
             try:
-                response = self._client.get(url)
+                response = self._client.get(TOMTOM_FLOW_URL, params=params)
                 if response.status_code == 200:
                     try:
                         data = response.json().get("flowSegmentData", {})
                         current = float(data["currentSpeed"])
                         free_flow = float(data["freeFlowSpeed"])
                     except (KeyError, ValueError, TypeError) as exc:
-                        logger.warning("TomTom Flow returned invalid payload: %s", exc)
+                        logger.warning(
+                            "TomTom Flow returned invalid payload: %s",
+                            type(exc).__name__,
+                        )
                         break
                     if free_flow > 0.0:
                         ratio = _clamp_ratio(current / free_flow)
@@ -106,20 +115,28 @@ class TomTomTrafficProvider:
                             congestion_level=classify_congestion(ratio),
                             traffic_source=TrafficSource.TOMTOM_LIVE,
                         )
-                        self._consecutive_failures = 0
-                        if len(self._cache) >= MAX_CACHE_ENTRIES:
-                            self._cache.clear()
-                        self._cache[grid_key] = (now + self._cache_ttl, assessment)
+                        with self._lock:
+                            self._consecutive_failures = 0
+                            if len(self._cache) >= MAX_CACHE_ENTRIES:
+                                self._cache.clear()
+                            self._cache[grid_key] = (time.monotonic() + self._cache_ttl, assessment)
                         return assessment
                     break
                 if response.status_code < 500:
+                    logger.warning("TomTom Flow returned HTTP %d", response.status_code)
                     break
             except httpx.HTTPError as exc:
+                # Never log str(exc) because httpx exceptions include full URLs containing ?key=...
                 if attempt == 1:
-                    logger.warning("TomTom Flow request failed: %s", exc)
+                    logger.warning("TomTom Flow request failed: %s", type(exc).__name__)
 
-        self._record_failure(now)
+        with self._lock:
+            self._record_failure(time.monotonic())
         return None
+
+    def close(self) -> None:
+        if self._owns_client:
+            self._client.close()
 
     def _record_failure(self, now: float) -> None:
         self._consecutive_failures += 1
@@ -207,7 +224,11 @@ class TrafficService:
         self, stops: list[CoordinatePoint], timestamp_utc: datetime
     ) -> TrafficAssessment:
         for provider in self._providers:
-            result = provider.assess(stops, timestamp_utc)
+            try:
+                result = provider.assess(stops, timestamp_utc)
+            except Exception as exc:
+                logger.warning("Traffic provider raised unexpected error: %s", type(exc).__name__)
+                result = None
             if result is not None:
                 return result
         return self._fallback.assess(stops, timestamp_utc)

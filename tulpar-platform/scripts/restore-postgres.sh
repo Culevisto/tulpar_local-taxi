@@ -21,17 +21,28 @@ if [[ -n "${POSTGRES_PASSWORD:-}" && -z "${PGPASSWORD:-}" ]]; then
   export PGPASSWORD="$POSTGRES_PASSWORD"
 fi
 
-echo "Restoring ${BACKUP_FILE} into ${POSTGRES_DB} on ${POSTGRES_HOST}:${POSTGRES_PORT}..."
+echo "Validating and restoring ${BACKUP_FILE} into ${POSTGRES_DB} on ${POSTGRES_HOST}:${POSTGRES_PORT}..."
 if [[ "$POSTGRES_HOST" == "localhost" || "$POSTGRES_HOST" == "127.0.0.1" ]] \
    && command -v docker >/dev/null 2>&1 \
    && docker ps --format '{{.Names}}' | grep -qx "$POSTGRES_CONTAINER"; then
-  docker exec -i -e PGPASSWORD="${PGPASSWORD:-}" "$POSTGRES_CONTAINER" \
-    pg_restore --clean --if-exists --no-owner -U "$POSTGRES_USER" -d "$POSTGRES_DB" < "$BACKUP_FILE"
+  docker exec -i "$POSTGRES_CONTAINER" pg_restore -l >/dev/null < "$BACKUP_FILE"
+  if [[ -n "${PGPASSWORD:-}" ]]; then
+    docker exec -i -e "PGPASSWORD=$PGPASSWORD" "$POSTGRES_CONTAINER" \
+      pg_restore --clean --if-exists --no-owner --single-transaction --exit-on-error \
+      -U "$POSTGRES_USER" -d "$POSTGRES_DB" < "$BACKUP_FILE"
+  else
+    docker exec -i "$POSTGRES_CONTAINER" \
+      pg_restore --clean --if-exists --no-owner --single-transaction --exit-on-error \
+      -U "$POSTGRES_USER" -d "$POSTGRES_DB" < "$BACKUP_FILE"
+  fi
 else
+  pg_restore -l "$BACKUP_FILE" >/dev/null
   pg_restore \
     --clean \
     --if-exists \
     --no-owner \
+    --single-transaction \
+    --exit-on-error \
     -h "$POSTGRES_HOST" \
     -p "$POSTGRES_PORT" \
     -U "$POSTGRES_USER" \

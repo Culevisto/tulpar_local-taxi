@@ -88,8 +88,9 @@ class PricingCalculator:
         traffic = self._traffic_service.evaluate(request.stops, ts)
 
         free_flow_s = route.free_flow_duration_seconds
+        safe_ratio = max(0.25, min(1.0, traffic.congestion_ratio))
         traffic_duration_s = max(
-            free_flow_s, int(round(free_flow_s / traffic.congestion_ratio))
+            free_flow_s, int(round(free_flow_s / safe_ratio))
         )
         delay_seconds = max(0, traffic_duration_s - free_flow_s)
 

@@ -5,7 +5,10 @@ import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
-import kg.tulpar.admin.application.AdminGovernanceService;
+import kg.tulpar.admin.application.AuditLogQueryService;
+import kg.tulpar.admin.application.StaffManagementService;
+import kg.tulpar.admin.application.SystemSettingsService;
+import kg.tulpar.admin.application.UserModerationService;
 import kg.tulpar.admin.domain.SystemSettingsPort;
 import kg.tulpar.common.api.CursorPage;
 import kg.tulpar.common.domain.enums.AccountStatus;
@@ -54,29 +57,40 @@ public class AdminGovernanceController {
     public record UpdateStaffStatusRequest(@NotNull AccountStatus status) {
     }
 
-    private final AdminGovernanceService governanceService;
+    private final UserModerationService userModerationService;
+    private final AuditLogQueryService auditLogQueryService;
+    private final SystemSettingsService systemSettingsService;
+    private final StaffManagementService staffManagementService;
 
-    public AdminGovernanceController(AdminGovernanceService governanceService) {
-        this.governanceService = governanceService;
+    public AdminGovernanceController(
+            UserModerationService userModerationService,
+            AuditLogQueryService auditLogQueryService,
+            SystemSettingsService systemSettingsService,
+            StaffManagementService staffManagementService
+    ) {
+        this.userModerationService = userModerationService;
+        this.auditLogQueryService = auditLogQueryService;
+        this.systemSettingsService = systemSettingsService;
+        this.staffManagementService = staffManagementService;
     }
 
     @PostMapping("/users/{userId}/block")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER')")
     public void blockUser(@PathVariable UUID userId, @Valid @RequestBody ReasonRequest request) {
-        governanceService.blockUser(userId, request.reason());
+        userModerationService.blockUser(userId, request.reason());
     }
 
     @PostMapping("/users/{userId}/unblock")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER')")
     public void unblockUser(@PathVariable UUID userId, @Valid @RequestBody ReasonRequest request) {
-        governanceService.unblockUser(userId, request.reason());
+        userModerationService.unblockUser(userId, request.reason());
     }
 
     @GetMapping("/audit-logs")
     @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER')")
-    public CursorPage<AdminGovernanceService.AuditLogView> listAuditLogs(
+    public CursorPage<AuditLogQueryService.AuditLogView> listAuditLogs(
             @RequestParam(required = false) UUID actorId,
             @RequestParam(required = false) String action,
             @RequestParam(required = false) String targetType,
@@ -85,13 +99,13 @@ public class AdminGovernanceController {
             @RequestParam(required = false) String cursor,
             @RequestParam(required = false) Integer limit
     ) {
-        return governanceService.listAuditLogs(actorId, action, targetType, from, to, cursor, limit);
+        return auditLogQueryService.listAuditLogs(actorId, action, targetType, from, to, cursor, limit);
     }
 
     @GetMapping("/settings")
     @PreAuthorize("hasRole('ADMIN')")
     public SystemSettingsPort.SettingsView getSettings() {
-        return governanceService.getSettings();
+        return systemSettingsService.getSettings();
     }
 
     @PatchMapping("/settings")
@@ -100,7 +114,7 @@ public class AdminGovernanceController {
             @AuthenticationPrincipal AuthenticatedPrincipal principal,
             @Valid @RequestBody UpdateSettingsRequest request
     ) {
-        return governanceService.updateSettings(
+        return systemSettingsService.updateSettings(
                 principal.subjectId(),
                 request.commissionRatePercent(),
                 request.dispatchOfferTimeoutSeconds(),
@@ -111,25 +125,25 @@ public class AdminGovernanceController {
 
     @GetMapping("/staff")
     @PreAuthorize("hasRole('ADMIN')")
-    public List<AdminGovernanceService.StaffSummary> listStaff() {
-        return governanceService.listStaff();
+    public List<StaffManagementService.StaffSummary> listStaff() {
+        return staffManagementService.listStaff();
     }
 
     @PostMapping("/staff")
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("hasRole('ADMIN')")
-    public AdminGovernanceService.StaffSummary createStaff(@Valid @RequestBody CreateStaffRequest request) {
-        return governanceService.createStaff(
+    public StaffManagementService.StaffSummary createStaff(@Valid @RequestBody CreateStaffRequest request) {
+        return staffManagementService.createStaff(
                 request.email(), request.fullName(), request.role(), request.temporaryPassword());
     }
 
     @PatchMapping("/staff/{staffId}/status")
     @PreAuthorize("hasRole('ADMIN')")
-    public AdminGovernanceService.StaffSummary updateStaffStatus(
+    public StaffManagementService.StaffSummary updateStaffStatus(
             @AuthenticationPrincipal AuthenticatedPrincipal principal,
             @PathVariable UUID staffId,
             @Valid @RequestBody UpdateStaffStatusRequest request
     ) {
-        return governanceService.updateStaffStatus(principal.subjectId(), staffId, request.status());
+        return staffManagementService.updateStaffStatus(principal.subjectId(), staffId, request.status());
     }
 }

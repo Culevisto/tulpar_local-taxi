@@ -48,7 +48,7 @@ public class SecurityConfig {
     }
 
     @Bean
-    public PasswordEncoder passwordEncoder() {
+    public static PasswordEncoder passwordEncoder() {
         return new BCryptPasswordEncoder(12);
     }
 
@@ -131,6 +131,7 @@ public class SecurityConfig {
                             "/actuator/health/**",
                             "/actuator/prometheus"
                     ).permitAll();
+                    auth.requestMatchers("/actuator/**").hasRole("ADMIN");
                     if (openApiEnabled) {
                         auth.requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll();
                     }

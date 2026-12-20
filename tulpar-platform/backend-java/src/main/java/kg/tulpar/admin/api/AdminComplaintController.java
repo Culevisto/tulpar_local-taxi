@@ -4,8 +4,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
-import kg.tulpar.admin.domain.AuditContext;
-import kg.tulpar.admin.domain.AuditedAction;
+import kg.tulpar.admin.application.AdminComplaintService;
 import kg.tulpar.common.api.CursorPage;
 import kg.tulpar.common.domain.enums.ComplaintStatus;
 import kg.tulpar.identity.infrastructure.security.AuthenticatedPrincipal;
@@ -33,10 +32,10 @@ public class AdminComplaintController {
     ) {
     }
 
-    private final RatingAdminPort ratingAdminPort;
+    private final AdminComplaintService complaintService;
 
-    public AdminComplaintController(RatingAdminPort ratingAdminPort) {
-        this.ratingAdminPort = ratingAdminPort;
+    public AdminComplaintController(AdminComplaintService complaintService) {
+        this.complaintService = complaintService;
     }
 
     @GetMapping
@@ -45,17 +44,15 @@ public class AdminComplaintController {
             @RequestParam(required = false) String cursor,
             @RequestParam(required = false) Integer limit
     ) {
-        return ratingAdminPort.listComplaints(status, cursor, limit);
+        return complaintService.listComplaints(status, cursor, limit);
     }
 
     @PatchMapping("/{id}")
-    @AuditedAction(action = "RESOLVE_COMPLAINT", targetType = "COMPLAINT")
     public RatingAdminPort.ComplaintView resolveComplaint(
             @AuthenticationPrincipal AuthenticatedPrincipal principal,
             @PathVariable UUID id,
             @Valid @RequestBody ResolveComplaintRequest request
     ) {
-        AuditContext.set(id, request.resolutionNote(), null);
-        return ratingAdminPort.resolveComplaint(id, principal.subjectId(), request.status(), request.resolutionNote());
+        return complaintService.resolveComplaint(id, principal.subjectId(), request.status(), request.resolutionNote());
     }
 }

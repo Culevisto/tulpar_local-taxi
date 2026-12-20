@@ -3,14 +3,12 @@ package kg.tulpar.admin.api;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
+import kg.tulpar.admin.application.AdminTripCommandService;
 import kg.tulpar.admin.application.AdminTripQueryService;
-import kg.tulpar.admin.domain.AuditContext;
-import kg.tulpar.admin.domain.AuditedAction;
 import kg.tulpar.common.api.CursorPage;
 import kg.tulpar.common.domain.enums.OrderType;
 import kg.tulpar.common.domain.enums.TripStatus;
 import kg.tulpar.identity.infrastructure.security.AuthenticatedPrincipal;
-import kg.tulpar.trip.domain.TripAdminPort;
 import kg.tulpar.trip.domain.TripModels;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -33,11 +31,14 @@ public class AdminTripController {
     public record ForceCancelRequest(@NotBlank @Size(min = 10, max = 500) String reason) {
     }
 
-    private final TripAdminPort tripAdminPort;
+    private final AdminTripCommandService tripCommandService;
     private final AdminTripQueryService tripQueryService;
 
-    public AdminTripController(TripAdminPort tripAdminPort, AdminTripQueryService tripQueryService) {
-        this.tripAdminPort = tripAdminPort;
+    public AdminTripController(
+            AdminTripCommandService tripCommandService,
+            AdminTripQueryService tripQueryService
+    ) {
+        this.tripCommandService = tripCommandService;
         this.tripQueryService = tripQueryService;
     }
 
@@ -51,7 +52,7 @@ public class AdminTripController {
             @RequestParam(required = false) String cursor,
             @RequestParam(required = false) Integer limit
     ) {
-        return tripAdminPort.listTrips(status, orderType, from, to, search, cursor, limit);
+        return tripCommandService.listTrips(status, orderType, from, to, search, cursor, limit);
     }
 
     @GetMapping("/{tripId}")
@@ -60,14 +61,12 @@ public class AdminTripController {
     }
 
     @PostMapping("/{tripId}/force-cancel")
-    @AuditedAction(action = "FORCE_CANCEL_TRIP", targetType = "TRIP")
     public TripModels.TripView forceCancelTrip(
             @AuthenticationPrincipal AuthenticatedPrincipal principal,
             @PathVariable UUID tripId,
             @Valid @RequestBody ForceCancelRequest request
     ) {
-        AuditContext.set(tripId, request.reason(), null);
-        return tripAdminPort.forceCancelTrip(
+        return tripCommandService.forceCancelTrip(
                 tripId,
                 principal.subjectId(),
                 principal.role().name(),

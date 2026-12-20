@@ -63,56 +63,41 @@ public class RefreshTokenService {
             RefreshTokenEntity.SubjectType subjectType,
             String audience
     ) {
-        return createAndSavePair(subjectId, role, subjectType, audience, UUID.randomUUID());
+        Instant now = timeProvider.now();
+        String rawRefresh = tokenHasher.generateOpaqueToken("rt_live_");
+        Instant refreshExpiry = now.plus(refreshTokenTtlDays, ChronoUnit.DAYS);
+        RefreshTokenEntity entity = new RefreshTokenEntity(
+                subjectId,
+                subjectType,
+                UUID.randomUUID(),
+                tokenHasher.sha256Hex(rawRefresh),
+                refreshExpiry,
+                now
+        );
+        refreshTokenRepo.save(entity);
+        JwtTokenService.IssuedAccessToken access = jwtTokenService.issueAccessToken(subjectId, role, audience);
+        return new TokenPair(access.token(), access.expiresAt(), rawRefresh, refreshExpiry);
     }
 
-    @Transactional
     public RotatedSubject rotate(
             String rawRefreshToken,
             RefreshTokenEntity.SubjectType expectedType,
             String audience,
             Function<UUID, UserRole> activeRoleLoader
     ) {
-        Instant now = timeProvider.now();
-        String hash = tokenHasher.sha256Hex(rawRefreshToken);
-        RefreshTokenEntity existing = refreshTokenRepo.findByTokenHash(hash)
-                .orElseThrow(() -> new TulparException(ErrorCode.REFRESH_TOKEN_INVALID, "Refresh token not recognized."));
-
-        if (existing.getSubjectType() != expectedType) {
-            throw new TulparException(ErrorCode.REFRESH_TOKEN_INVALID, "Refresh token audience mismatch.");
-        }
-        if (existing.isRevoked()) {
-            txHelper.revokeFamilyInNewTx(existing.getFamilyId());
-            throw new TulparException(
-                    ErrorCode.REFRESH_TOKEN_INVALID,
-                    "Refresh token reuse detected; token family revoked."
-            );
-        }
-        if (existing.isExpired(now)) {
-            throw new TulparException(ErrorCode.REFRESH_TOKEN_INVALID, "Refresh token expired.");
-        }
-
-        UserRole role = activeRoleLoader.apply(existing.getSubjectId());
-        String newRawRefresh = tokenHasher.generateOpaqueToken("rt_live_");
-        Instant newRefreshExpiry = now.plus(refreshTokenTtlDays, ChronoUnit.DAYS);
-        RefreshTokenEntity child = new RefreshTokenEntity(
-                existing.getSubjectId(),
-                expectedType,
-                existing.getFamilyId(),
-                tokenHasher.sha256Hex(newRawRefresh),
-                newRefreshExpiry,
-                now
-        );
-        RefreshTokenEntity savedChild = refreshTokenRepo.save(child);
-        existing.revoke(now, savedChild.getId());
-        refreshTokenRepo.save(existing);
-
-        JwtTokenService.IssuedAccessToken access = jwtTokenService.issueAccessToken(
-                existing.getSubjectId(), role, audience);
-        return new RotatedSubject(
-                existing.getSubjectId(),
-                new TokenPair(access.token(), access.expiresAt(), newRawRefresh, newRefreshExpiry)
-        );
+        RefreshTokenTxHelper.RotateDecision decision =
+                txHelper.lockAndRotate(rawRefreshToken, expectedType, audience, activeRoleLoader);
+        return switch (decision.outcome()) {
+            case ROTATED -> decision.subject();
+            case NOT_FOUND -> throw new TulparException(
+                    ErrorCode.REFRESH_TOKEN_INVALID, "Refresh token not recognized.");
+            case AUDIENCE_MISMATCH -> throw new TulparException(
+                    ErrorCode.REFRESH_TOKEN_INVALID, "Refresh token audience mismatch.");
+            case REUSED -> throw new TulparException(
+                    ErrorCode.REFRESH_TOKEN_INVALID, "Refresh token reuse detected; token family revoked.");
+            case EXPIRED -> throw new TulparException(
+                    ErrorCode.REFRESH_TOKEN_INVALID, "Refresh token expired.");
+        };
     }
 
     @Transactional
@@ -132,28 +117,5 @@ public class RefreshTokenService {
     @Transactional
     public void revokeAll(RefreshTokenEntity.SubjectType subjectType, UUID subjectId) {
         refreshTokenRepo.revokeAllForSubject(subjectType, subjectId, timeProvider.now());
-    }
-
-    private TokenPair createAndSavePair(
-            UUID subjectId,
-            UserRole role,
-            RefreshTokenEntity.SubjectType subjectType,
-            String audience,
-            UUID familyId
-    ) {
-        Instant now = timeProvider.now();
-        String rawRefresh = tokenHasher.generateOpaqueToken("rt_live_");
-        Instant refreshExpiry = now.plus(refreshTokenTtlDays, ChronoUnit.DAYS);
-        RefreshTokenEntity entity = new RefreshTokenEntity(
-                subjectId,
-                subjectType,
-                familyId,
-                tokenHasher.sha256Hex(rawRefresh),
-                refreshExpiry,
-                now
-        );
-        refreshTokenRepo.save(entity);
-        JwtTokenService.IssuedAccessToken access = jwtTokenService.issueAccessToken(subjectId, role, audience);
-        return new TokenPair(access.token(), access.expiresAt(), rawRefresh, refreshExpiry);
     }
 }

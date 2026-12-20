@@ -7,7 +7,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import kg.tulpar.common.domain.enums.CarClass;
-import kg.tulpar.driver.application.DriverService;
+import kg.tulpar.driver.application.DriverOnboardingService;
 import kg.tulpar.identity.infrastructure.security.AuthenticatedPrincipal;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -46,26 +46,26 @@ public class DriverController {
     ) {
     }
 
-    private final DriverService driverService;
+    private final DriverOnboardingService driverOnboardingService;
 
-    public DriverController(DriverService driverService) {
-        this.driverService = driverService;
+    public DriverController(DriverOnboardingService driverOnboardingService) {
+        this.driverOnboardingService = driverOnboardingService;
     }
 
     @GetMapping
-    public DriverService.DriverProfileView getMyProfile(
+    public DriverOnboardingService.DriverProfileView getMyProfile(
             @AuthenticationPrincipal AuthenticatedPrincipal principal
     ) {
-        return driverService.getMyProfile(principal.subjectId());
+        return driverOnboardingService.getMyProfile(principal.subjectId());
     }
 
     @PutMapping("/profile")
-    public DriverService.DriverProfileView upsertMyProfile(
+    public DriverOnboardingService.DriverProfileView upsertMyProfile(
             @AuthenticationPrincipal AuthenticatedPrincipal principal,
             @Valid @RequestBody UpsertProfileRequest request
     ) {
         VehiclePayload vehicle = request.vehicle();
-        return driverService.upsertMyProfile(
+        return driverOnboardingService.upsertMyProfile(
                 principal.subjectId(),
                 request.licenseNumber().trim(),
                 vehicle.make().trim(),
@@ -78,11 +78,11 @@ public class DriverController {
     }
 
     @PostMapping("/availability")
-    public DriverService.AvailabilityView setAvailability(
+    public DriverOnboardingService.AvailabilityView setAvailability(
             @AuthenticationPrincipal AuthenticatedPrincipal principal,
             @Valid @RequestBody AvailabilityRequest request
     ) {
-        return driverService.setAvailability(
+        return driverOnboardingService.setAvailability(
                 principal.subjectId(),
                 Boolean.TRUE.equals(request.online()),
                 request.lat(),

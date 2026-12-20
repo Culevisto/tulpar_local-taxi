@@ -4,8 +4,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
-import kg.tulpar.admin.domain.AuditContext;
-import kg.tulpar.admin.domain.AuditedAction;
+import kg.tulpar.admin.application.AdminOrganizationService;
 import kg.tulpar.common.api.CursorPage;
 import kg.tulpar.organization.domain.OrganizationAdminPort;
 import org.springframework.http.HttpStatus;
@@ -48,10 +47,10 @@ public class AdminOrganizationController {
     public record AddMemberRequest(@NotBlank String phone) {
     }
 
-    private final OrganizationAdminPort orgAdminPort;
+    private final AdminOrganizationService organizationService;
 
-    public AdminOrganizationController(OrganizationAdminPort orgAdminPort) {
-        this.orgAdminPort = orgAdminPort;
+    public AdminOrganizationController(AdminOrganizationService organizationService) {
+        this.organizationService = organizationService;
     }
 
     @GetMapping
@@ -60,55 +59,45 @@ public class AdminOrganizationController {
             @RequestParam(required = false) String cursor,
             @RequestParam(required = false) Integer limit
     ) {
-        return orgAdminPort.listOrganizations(search, cursor, limit);
+        return organizationService.listOrganizations(search, cursor, limit);
     }
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    @AuditedAction(action = "CREATE_ORGANIZATION", targetType = "ORGANIZATION")
     public OrganizationAdminPort.OrganizationDetail createOrganization(
             @Valid @RequestBody CreateOrganizationRequest request
     ) {
-        var created = orgAdminPort.createOrganization(
+        return organizationService.createOrganization(
                 request.name(), request.taxId(), request.billingEmail(), request.contactPhone());
-        AuditContext.set(created.id(), "Created organization " + created.name(), null);
-        return created;
     }
 
     @PatchMapping("/{orgId}")
-    @AuditedAction(action = "UPDATE_ORGANIZATION", targetType = "ORGANIZATION")
     public OrganizationAdminPort.OrganizationDetail updateOrganization(
             @PathVariable UUID orgId,
             @Valid @RequestBody UpdateOrganizationRequest request
     ) {
-        AuditContext.set(orgId, "Updated organization details", null);
-        return orgAdminPort.updateOrganization(
+        return organizationService.updateOrganization(
                 orgId, request.name(), request.billingEmail(), request.contactPhone(), request.active());
     }
 
     @GetMapping("/{orgId}/members")
     public List<OrganizationAdminPort.OrganizationMemberView> listMembers(@PathVariable UUID orgId) {
-        return orgAdminPort.listMembers(orgId);
+        return organizationService.listMembers(orgId);
     }
 
     @PostMapping("/{orgId}/members")
     @ResponseStatus(HttpStatus.CREATED)
-    @AuditedAction(action = "ADD_ORGANIZATION_MEMBER", targetType = "ORGANIZATION")
     public OrganizationAdminPort.OrganizationMemberView addMember(
             @PathVariable UUID orgId,
             @Valid @RequestBody AddMemberRequest request
     ) {
-        var member = orgAdminPort.addMemberByPhone(orgId, request.phone());
-        AuditContext.set(orgId, "Added member " + member.userId(), null);
-        return member;
+        return organizationService.addMemberByPhone(orgId, request.phone());
     }
 
     @DeleteMapping("/{orgId}/members/{userId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    @AuditedAction(action = "REMOVE_ORGANIZATION_MEMBER", targetType = "ORGANIZATION")
     public void removeMember(@PathVariable UUID orgId, @PathVariable UUID userId) {
-        orgAdminPort.removeMember(orgId, userId);
-        AuditContext.set(orgId, "Removed member " + userId, null);
+        organizationService.removeMember(orgId, userId);
     }
 
     @GetMapping("/{orgId}/invoices")
@@ -117,6 +106,6 @@ public class AdminOrganizationController {
             @RequestParam(required = false) String cursor,
             @RequestParam(required = false) Integer limit
     ) {
-        return orgAdminPort.listInvoices(orgId, cursor, limit);
+        return organizationService.listInvoices(orgId, cursor, limit);
     }
 }

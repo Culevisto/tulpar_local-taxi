@@ -3,6 +3,7 @@ package kg.tulpar.trip.infrastructure.websocket;
 import kg.tulpar.common.domain.ErrorCode;
 import kg.tulpar.common.domain.TulparException;
 import kg.tulpar.common.domain.enums.UserRole;
+import kg.tulpar.driver.domain.DriverAvailabilityPort;
 import kg.tulpar.identity.infrastructure.security.AuthenticatedPrincipal;
 import kg.tulpar.identity.infrastructure.security.JwtTokenService;
 import kg.tulpar.identity.infrastructure.security.SubjectStatusValidator;
@@ -51,17 +52,20 @@ public class StompAuthChannelInterceptor implements ChannelInterceptor {
 
     private final JwtTokenService jwtTokenService;
     private final List<SubjectStatusValidator> statusValidators;
+    private final DriverAvailabilityPort driverAvailabilityPort;
     private final ShareTokenValidationPort shareTokenPort;
     private final TripQueryPort tripQueryPort;
 
     public StompAuthChannelInterceptor(
             JwtTokenService jwtTokenService,
             List<SubjectStatusValidator> statusValidators,
+            DriverAvailabilityPort driverAvailabilityPort,
             ShareTokenValidationPort shareTokenPort,
             TripQueryPort tripQueryPort
     ) {
         this.jwtTokenService = jwtTokenService;
         this.statusValidators = statusValidators;
+        this.driverAvailabilityPort = driverAvailabilityPort;
         this.shareTokenPort = shareTokenPort;
         this.tripQueryPort = tripQueryPort;
     }
@@ -104,11 +108,7 @@ public class StompAuthChannelInterceptor implements ChannelInterceptor {
         if (authHeader != null && authHeader.startsWith(BEARER_PREFIX)) {
             String rawJwt = authHeader.substring(BEARER_PREFIX.length()).trim();
             AuthenticatedPrincipal user = jwtTokenService.parseAndValidate(rawJwt, JwtTokenService.AUDIENCE_CLIENT);
-            for (SubjectStatusValidator v : statusValidators) {
-                if (v.supports(JwtTokenService.AUDIENCE_CLIENT)) {
-                    v.validateActive(user.subjectId(), user.role());
-                }
-            }
+            validateSubjectStatus(user.subjectId(), user.role());
             return new StompUserPrincipal(user.subjectId(), user.role(), null, null);
         }
 
@@ -130,15 +130,15 @@ public class StompAuthChannelInterceptor implements ChannelInterceptor {
             throw new MessagingException(message, "Missing STOMP subscription destination.");
         }
         if (USER_DRIVER_OFFERS.equals(destination)) {
-            if (principal.isShareViewer() || principal.role() != UserRole.DRIVER) {
-                throw new MessagingException(message, "Only verified DRIVER connections may subscribe to driver offers.");
-            }
+            requireVerifiedActiveDriver(principal, message,
+                    "Only verified DRIVER connections may subscribe to driver offers.");
             return;
         }
         if (destination.startsWith(USER_TRIPS_PREFIX)) {
             if (principal.isShareViewer()) {
                 throw new MessagingException(message, "Share viewers cannot subscribe to private trip updates.");
             }
+            requireActiveAccount(principal, message);
             UUID tripId = parseUuidSuffix(destination.substring(USER_TRIPS_PREFIX.length()), message);
             if (!tripQueryPort.isParticipantInTrip(tripId, principal.subjectId())) {
                 throw new MessagingException(message, "Access denied to trip stream.");
@@ -159,12 +159,36 @@ public class StompAuthChannelInterceptor implements ChannelInterceptor {
 
     private void authorizeSend(String destination, StompUserPrincipal principal, Message<?> message) {
         if (APP_DRIVER_TELEMETRY.equals(destination)) {
-            if (principal.isShareViewer() || principal.role() != UserRole.DRIVER) {
-                throw new MessagingException(message, "Only DRIVER connections may send telemetry.");
-            }
+            requireVerifiedActiveDriver(principal, message, "Only verified DRIVER connections may send telemetry.");
             return;
         }
         throw new MessagingException(message, "STOMP SEND destination not allowed: " + destination);
+    }
+
+    private void validateSubjectStatus(UUID subjectId, UserRole role) {
+        for (SubjectStatusValidator v : statusValidators) {
+            if (v.supports(JwtTokenService.AUDIENCE_CLIENT)) {
+                v.validateActive(subjectId, role);
+            }
+        }
+    }
+
+    private void requireActiveAccount(StompUserPrincipal principal, Message<?> message) {
+        try {
+            validateSubjectStatus(principal.subjectId(), principal.role());
+        } catch (RuntimeException ex) {
+            throw new MessagingException(message, ex.getMessage(), ex);
+        }
+    }
+
+    private void requireVerifiedActiveDriver(StompUserPrincipal principal, Message<?> message, String deniedMessage) {
+        if (principal.isShareViewer() || principal.role() != UserRole.DRIVER) {
+            throw new MessagingException(message, deniedMessage);
+        }
+        requireActiveAccount(principal, message);
+        if (!driverAvailabilityPort.isVerifiedActive(principal.subjectId())) {
+            throw new MessagingException(message, deniedMessage);
+        }
     }
 
     private UUID parseUuidSuffix(String raw, Message<?> message) {

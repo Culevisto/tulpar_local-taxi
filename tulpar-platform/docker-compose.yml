@@ -20,19 +20,11 @@ services:
     build: ./ml-simulator-python
     container_name: tulpar-ml-pricing
     environment:
-      POSTGRES_HOST: postgis
-      POSTGRES_PORT: 5432
-      POSTGRES_DB: ${POSTGRES_DB:-tulpardb}
-      POSTGRES_USER: ${POSTGRES_USER:-tulpar}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-tulpar_dev_password_change_me}
       TOMTOM_API_KEY: ${TOMTOM_API_KEY:-}
-      OSRM_URL: ${OSRM_URL:-http://osrm:5000}
+      OSRM_URL: ${OSRM_URL:-}
       PRICING_VERSION: ${PRICING_VERSION:-v1.2.0}
     ports:
       - "${FASTAPI_PORT:-8000}:8000"
-    depends_on:
-      postgis:
-        condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
       interval: 10s

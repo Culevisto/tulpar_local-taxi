@@ -6,7 +6,7 @@ import kg.tulpar.common.domain.TimeProvider;
 import kg.tulpar.common.domain.TulparException;
 import kg.tulpar.common.domain.enums.ComplaintStatus;
 import kg.tulpar.common.domain.enums.TripStatus;
-import kg.tulpar.identity.domain.UserQueryPort;
+import kg.tulpar.identity.domain.UserModerationPort;
 import kg.tulpar.rating.domain.RatingAdminPort;
 import kg.tulpar.rating.infrastructure.persistence.RatingJdbcRepository;
 import kg.tulpar.trip.domain.TripQueryPort;
@@ -38,18 +38,18 @@ public class RatingAndComplaintService implements RatingAdminPort {
 
     private final RatingJdbcRepository repo;
     private final TripQueryPort tripQueryPort;
-    private final UserQueryPort userQueryPort;
+    private final UserModerationPort userModerationPort;
     private final TimeProvider timeProvider;
 
     public RatingAndComplaintService(
             RatingJdbcRepository repo,
             TripQueryPort tripQueryPort,
-            UserQueryPort userQueryPort,
+            UserModerationPort userModerationPort,
             TimeProvider timeProvider
     ) {
         this.repo = repo;
         this.tripQueryPort = tripQueryPort;
-        this.userQueryPort = userQueryPort;
+        this.userModerationPort = userModerationPort;
         this.timeProvider = timeProvider;
     }
 
@@ -87,7 +87,7 @@ public class RatingAndComplaintService implements RatingAdminPort {
             );
         }
 
-        userQueryPort.addRating(rateeId, score);
+        userModerationPort.addRating(rateeId, score);
         return new RatingResponse(ratingId, tripId, score, cleanComment, now);
     }
 

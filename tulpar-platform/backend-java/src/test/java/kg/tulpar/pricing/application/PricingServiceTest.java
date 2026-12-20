@@ -74,9 +74,10 @@ class PricingServiceTest {
                 return fixedClock;
             }
         };
+        PricingLookupTxHelper lookupTxHelper = new PricingLookupTxHelper(
+                userQueryPort, orgQueryPort, entryPointPort, driverDispatchPort);
         pricingService = new PricingService(
-                engineClient, quoteRepo, ttlProvider,
-                userQueryPort, orgQueryPort, entryPointPort, driverDispatchPort, timeProvider);
+                engineClient, quoteRepo, ttlProvider, lookupTxHelper, timeProvider);
     }
 
     @Test
@@ -123,7 +124,8 @@ class PricingServiceTest {
         UUID femaleId = UUID.randomUUID();
         UUID entryPointId = UUID.randomUUID();
         when(userQueryPort.findById(femaleId)).thenReturn(Optional.of(user(femaleId, Gender.FEMALE)));
-        when(entryPointPort.findActiveById(entryPointId)).thenReturn(Optional.of(
+        when(entryPointPort.findActiveByIds(any())).thenReturn(java.util.Map.of(
+                entryPointId,
                 new EntryPointQueryPort.EntryPointSnapshot(
                         entryPointId, "Asanbay Gate 2", "Асанбай", "Tokombaev",
                         42.81842, 74.62891, "#7890", null, null, NOW)));
@@ -135,8 +137,8 @@ class PricingServiceTest {
                         CongestionLevel.MODERATE, TrafficSource.TOMTOM_LIVE, "abcd",
                         List.of(new PricingEngineClientPort.EngineEstimate(
                                 CarClass.ECONOMY, "KGS", 21500, breakdown))));
-        when(driverDispatchPort.countNearbyVerifiedOnlineDrivers(any(), eq(CarClass.ECONOMY), eq(true), eq(5000)))
-                .thenReturn(4);
+        when(driverDispatchPort.countNearbyVerifiedOnlineDriversByClass(any(), eq(true), eq(5000)))
+                .thenReturn(java.util.Map.of(CarClass.ECONOMY, 4));
 
         var response = pricingService.createQuote(
                 femaleId, OrderType.SINGLE, null, true, null,

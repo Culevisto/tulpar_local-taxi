@@ -3,6 +3,7 @@ package kg.tulpar.identity.application;
 import kg.tulpar.common.domain.ErrorCode;
 import kg.tulpar.common.domain.TimeProvider;
 import kg.tulpar.common.domain.TulparException;
+import kg.tulpar.common.domain.enums.AccountStatus;
 import kg.tulpar.common.domain.enums.Gender;
 import kg.tulpar.common.domain.enums.UserRole;
 import kg.tulpar.common.infrastructure.TulparProperties;
@@ -20,6 +21,7 @@ import kg.tulpar.identity.infrastructure.security.RateLimiterService;
 import kg.tulpar.notification.domain.SmsGateway;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -32,6 +34,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -78,13 +81,13 @@ class AuthServiceTest {
         otpHasher = new OtpHasher("unit-test-pepper");
         tokenHasher = new TokenHasher();
         otpRepo = mock(OtpChallengeJpaRepository.class);
-        otpAttemptHelper = mock(OtpAttemptTxHelper.class);
+        otpAttemptHelper = new OtpAttemptTxHelper(otpRepo, otpHasher, timeProvider);
         refreshRepo = mock(RefreshTokenJpaRepository.class);
-        refreshTxHelper = mock(RefreshTokenTxHelper.class);
         userRepo = mock(UserJpaRepository.class);
         smsGateway = mock(SmsGateway.class);
 
         var jwtService = new JwtTokenService(props, timeProvider);
+        refreshTxHelper = new RefreshTokenTxHelper(refreshRepo, tokenHasher, jwtService, timeProvider, props);
         refreshTokenService = new RefreshTokenService(refreshRepo, refreshTxHelper, tokenHasher, jwtService, timeProvider, props);
         var userAccountService = new UserAccountService(
                 userRepo,
@@ -93,15 +96,15 @@ class AuthServiceTest {
                 id -> Optional.empty(),
                 timeProvider
         );
+        var userSessionTx = new UserSessionTxService(userRepo, refreshTokenService, userAccountService, timeProvider);
         var phoneService = new PhoneValidationService(() -> Set.of("700", "555", "777"));
         authService = new AuthService(
                 phoneService,
                 new RateLimiterService(),
                 otpHasher,
                 smsGateway,
-                otpRepo,
                 otpAttemptHelper,
-                userRepo,
+                userSessionTx,
                 refreshTokenService,
                 userAccountService,
                 timeProvider
@@ -110,13 +113,13 @@ class AuthServiceTest {
 
     @Test
     void recordsAttemptWhenOtpIsWrongAndRejectsExpiredChallenge() {
-        UUID challengeId = UUID.randomUUID();
-        OtpChallengeEntity challenge = mock(OtpChallengeEntity.class);
-        when(challenge.getId()).thenReturn(challengeId);
-        when(challenge.getCodeHash()).thenReturn(otpHasher.hash("+996700123456", "123456"));
-        when(challenge.isExpired(NOW)).thenReturn(false);
-        when(challenge.isExhausted()).thenReturn(false);
-        when(otpRepo.findTopByPhoneAndConsumedAtIsNullOrderByCreatedAtDesc("+996700123456"))
+        OtpChallengeEntity challenge = new OtpChallengeEntity(
+                "+996700123456",
+                otpHasher.hash("+996700123456", "123456"),
+                NOW.plusSeconds(300),
+                NOW
+        );
+        when(otpRepo.findLatestUnconsumedForUpdate("+996700123456"))
                 .thenReturn(Optional.of(challenge));
 
         assertThatThrownBy(() -> authService.verifyOtp(
@@ -125,7 +128,43 @@ class AuthServiceTest {
                 .extracting(ex -> ((TulparException) ex).getErrorCode())
                 .isEqualTo(ErrorCode.OTP_INVALID);
 
-        verify(otpAttemptHelper).recordFailedAttempt(challengeId);
+        assertThat(challenge.getAttempts()).isEqualTo(1);
+        verify(otpRepo).save(challenge);
+
+        OtpChallengeEntity expired = new OtpChallengeEntity(
+                "+996700123456",
+                otpHasher.hash("+996700123456", "123456"),
+                NOW.minusSeconds(1),
+                NOW.minusSeconds(301)
+        );
+        when(otpRepo.findLatestUnconsumedForUpdate("+996700123456"))
+                .thenReturn(Optional.of(expired));
+        assertThatThrownBy(() -> authService.verifyOtp(
+                "+996700123456", "123456", UserRole.COMMUTER, null, null, null))
+                .isInstanceOf(TulparException.class)
+                .extracting(ex -> ((TulparException) ex).getErrorCode())
+                .isEqualTo(ErrorCode.OTP_EXPIRED);
+    }
+
+    @Test
+    void capsFailedAttemptsAtMaxAttemptsAndMarksExhaustedChallengeConsumed() {
+        OtpChallengeEntity challenge = new OtpChallengeEntity(
+                "+996700123456",
+                otpHasher.hash("+996700123456", "123456"),
+                NOW.plusSeconds(300),
+                NOW
+        );
+        ReflectionTestUtils.setField(challenge, "attempts", 4);
+        when(otpRepo.findLatestUnconsumedForUpdate("+996700123456")).thenReturn(Optional.of(challenge));
+
+        assertThatThrownBy(() -> authService.verifyOtp(
+                "+996700123456", "000000", UserRole.COMMUTER, null, null, null))
+                .isInstanceOf(TulparException.class)
+                .extracting(ex -> ((TulparException) ex).getErrorCode())
+                .isEqualTo(ErrorCode.OTP_INVALID);
+
+        assertThat(challenge.getAttempts()).isEqualTo(OtpChallengeEntity.MAX_ATTEMPTS);
+        assertThat(challenge.getConsumedAt()).isEqualTo(NOW);
     }
 
     @Test
@@ -139,8 +178,8 @@ class AuthServiceTest {
         );
         UserEntity existingCommuter = new UserEntity(
                 "+996700123456", UserRole.COMMUTER, "Aibek", "T", Gender.MALE, NOW);
-        org.springframework.test.util.ReflectionTestUtils.setField(existingCommuter, "id", UUID.randomUUID());
-        when(otpRepo.findTopByPhoneAndConsumedAtIsNullOrderByCreatedAtDesc("+996700123456"))
+        ReflectionTestUtils.setField(existingCommuter, "id", UUID.randomUUID());
+        when(otpRepo.findLatestUnconsumedForUpdate("+996700123456"))
                 .thenReturn(Optional.of(challenge));
         when(userRepo.findByPhone("+996700123456")).thenReturn(Optional.of(existingCommuter));
         when(refreshRepo.save(any())).thenAnswer(inv -> inv.getArgument(0));
@@ -164,7 +203,8 @@ class AuthServiceTest {
         );
         revoked.revoke(NOW.minusSeconds(10), UUID.randomUUID());
 
-        when(refreshRepo.findByTokenHash(tokenHasher.sha256Hex("rt_old"))).thenReturn(Optional.of(revoked));
+        when(refreshRepo.findByTokenHashForUpdate(tokenHasher.sha256Hex("rt_old")))
+                .thenReturn(Optional.of(revoked));
 
         assertThatThrownBy(() -> refreshTokenService.rotate(
                 "rt_old",
@@ -176,6 +216,6 @@ class AuthServiceTest {
                 .extracting(ex -> ((TulparException) ex).getErrorCode())
                 .isEqualTo(ErrorCode.REFRESH_TOKEN_INVALID);
 
-        verify(refreshTxHelper).revokeFamilyInNewTx(familyId);
+        verify(refreshRepo).revokeFamily(eq(familyId), eq(NOW));
     }
 }

@@ -15,8 +15,13 @@ import kg.tulpar.identity.infrastructure.security.JwtTokenService;
 import kg.tulpar.identity.infrastructure.security.ProblemDetailResponseWriter;
 import kg.tulpar.identity.infrastructure.security.SecurityConfig;
 import kg.tulpar.identity.infrastructure.security.SubjectStatusValidator;
+import kg.tulpar.admin.application.AdminComplaintService;
+import kg.tulpar.admin.application.AdminOrganizationService;
 import kg.tulpar.organization.domain.OrganizationAdminPort;
-import kg.tulpar.payment.application.PaymentService;
+import kg.tulpar.payment.application.CashPaymentService;
+import kg.tulpar.payment.application.DriverLedgerQueryService;
+import kg.tulpar.payment.application.QrPaymentService;
+import kg.tulpar.payment.domain.PaymentModels;
 import kg.tulpar.rating.api.RatingController;
 import kg.tulpar.rating.application.RatingAndComplaintService;
 import kg.tulpar.rating.domain.RatingAdminPort;
@@ -100,7 +105,13 @@ class M7WebMvcTest {
     private JwtTokenService jwtTokenService;
 
     @MockitoBean
-    private PaymentService paymentService;
+    private QrPaymentService qrPaymentService;
+
+    @MockitoBean
+    private CashPaymentService cashPaymentService;
+
+    @MockitoBean
+    private DriverLedgerQueryService driverLedgerQueryService;
 
     @MockitoBean
     private RatingAndComplaintService ratingService;
@@ -109,7 +120,10 @@ class M7WebMvcTest {
     private ShareTripService shareTripService;
 
     @MockitoBean
-    private OrganizationAdminPort orgAdminPort;
+    private AdminOrganizationService adminOrganizationService;
+
+    @MockitoBean
+    private AdminComplaintService adminComplaintService;
 
     @Test
     void enforcesPublicShareTripAndPaymentLedgerAndAdminOrgContracts() throws Exception {
@@ -135,10 +149,10 @@ class M7WebMvcTest {
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + commuterJwt))
                 .andExpect(status().isForbidden());
 
-        when(paymentService.getDriverLedger(driverId, null, null, null, null)).thenReturn(
-                new PaymentService.DriverLedgerResponse(
-                        new PaymentService.LedgerSummaryView(-825, -825, 825, 1, "KGS"),
-                        List.of(new PaymentService.LedgerItemView(
+        when(driverLedgerQueryService.getDriverLedger(driverId, null, null, null, null)).thenReturn(
+                new PaymentModels.DriverLedgerResponse(
+                        new PaymentModels.LedgerSummaryView(-825, -825, 825, 1, "KGS"),
+                        List.of(new PaymentModels.LedgerItemView(
                                 UUID.randomUUID(), UUID.randomUUID(),
                                 LedgerEntryType.CASH_COMMISSION_DEBIT, -825, 3.0, 27500L, Instant.now())),
                         new PageInfo(null, false, 20)));
@@ -154,7 +168,7 @@ class M7WebMvcTest {
         var orgDetail = new OrganizationAdminPort.OrganizationDetail(
                 UUID.randomUUID(), "Bishkek Coffee LLC", "01234567890123", "fin@roasters.kg",
                 "+996555111222", true, Instant.now());
-        when(orgAdminPort.createOrganization("Bishkek Coffee LLC", "01234567890123", "fin@roasters.kg", "+996555111222"))
+        when(adminOrganizationService.createOrganization("Bishkek Coffee LLC", "01234567890123", "fin@roasters.kg", "+996555111222"))
                 .thenReturn(orgDetail);
 
         mockMvc.perform(post("/api/v1/admin/organizations")
@@ -174,10 +188,10 @@ class M7WebMvcTest {
         // 4. Mock QR confirmation returns PAID
         UUID paymentId = UUID.randomUUID();
         String key = UUID.randomUUID().toString();
-        when(paymentService.confirmMockQr(paymentId, UUID.fromString(
+        when(qrPaymentService.confirmMockQr(paymentId, UUID.fromString(
                 jwtTokenService.parseAndValidate(commuterJwt, JwtTokenService.AUDIENCE_CLIENT).subjectId().toString()),
                 "SUCCESS", key))
-                .thenReturn(new PaymentService.MockConfirmResponse(paymentId, PaymentStatus.PAID, Instant.now()));
+                .thenReturn(new PaymentModels.MockConfirmResponse(paymentId, PaymentStatus.PAID, Instant.now()));
 
         mockMvc.perform(post("/api/v1/payments/{paymentId}/mock-confirm", paymentId)
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + commuterJwt)

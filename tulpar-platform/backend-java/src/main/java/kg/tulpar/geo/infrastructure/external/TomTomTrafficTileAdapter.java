@@ -20,6 +20,7 @@ public class TomTomTrafficTileAdapter implements TrafficTilePort {
 
     private static final Logger log = LoggerFactory.getLogger(TomTomTrafficTileAdapter.class);
     private static final Duration CACHE_TTL = Duration.ofSeconds(60);
+    private static final Duration FALLBACK_COOLDOWN_TTL = Duration.ofSeconds(10);
     private static final int MAX_CACHE_TILES = 2000;
     // Valid 1x1 transparent PNG bytes so MapLibre overlay degrades invisibly offline.
     private static final byte[] TRANSPARENT_PNG = Base64.getDecoder().decode(
@@ -31,6 +32,10 @@ public class TomTomTrafficTileAdapter implements TrafficTilePort {
     private final MeterRegistry meterRegistry;
     private final Cache<String, TilePayload> tileCache = Caffeine.newBuilder()
             .expireAfterWrite(CACHE_TTL)
+            .maximumSize(MAX_CACHE_TILES)
+            .build();
+    private final Cache<String, TilePayload> negativeCache = Caffeine.newBuilder()
+            .expireAfterWrite(FALLBACK_COOLDOWN_TTL)
             .maximumSize(MAX_CACHE_TILES)
             .build();
 
@@ -59,6 +64,10 @@ public class TomTomTrafficTileAdapter implements TrafficTilePort {
         if (apiKey.isEmpty()) {
             return new TilePayload(TRANSPARENT_PNG, TrafficSource.SYNTHETIC_FALLBACK);
         }
+        TilePayload recentFallback = negativeCache.getIfPresent(key);
+        if (recentFallback != null) {
+            return recentFallback;
+        }
 
         try {
             byte[] png = restClient.get()
@@ -74,10 +83,11 @@ public class TomTomTrafficTileAdapter implements TrafficTilePort {
             }
         } catch (RuntimeException ex) {
             meterRegistry.counter("tulpar.tomtom.requests", "endpoint", "traffic_tile", "status", "error").increment();
-            log.warn("TomTom traffic tile proxy error for {}/{}/{}: {}", z, x, y, ex.getMessage());
+            // Log only exception type to ensure ?key=<TOMTOM_API_KEY> from URL cannot appear in logs.
+            log.warn("TomTom traffic tile proxy error for {}/{}/{}: {}", z, x, y, ex.getClass().getSimpleName());
         }
         TilePayload fallback = new TilePayload(TRANSPARENT_PNG, TrafficSource.SYNTHETIC_FALLBACK);
-        tileCache.put(key, fallback);
+        negativeCache.put(key, fallback);
         return fallback;
     }
 }

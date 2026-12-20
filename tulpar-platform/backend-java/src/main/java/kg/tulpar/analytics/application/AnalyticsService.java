@@ -9,12 +9,15 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.io.OutputStream;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 
 @Service
 public class AnalyticsService implements AnalyticsQueryPort {
+
+    private static final long MAX_RANGE_DAYS = 366L;
 
     private final AnalyticsJdbcRepository repo;
     private final AnalyticsExportWriter exportWriter;
@@ -71,6 +74,9 @@ public class AnalyticsService implements AnalyticsQueryPort {
         Instant effectiveFrom = from != null ? from : effectiveTo.minus(30, ChronoUnit.DAYS);
         if (effectiveFrom.isAfter(effectiveTo)) {
             throw new TulparException(ErrorCode.VALIDATION_ERROR, "'from' timestamp must not be after 'to'.");
+        }
+        if (Duration.between(effectiveFrom, effectiveTo).toDays() > MAX_RANGE_DAYS) {
+            throw new TulparException(ErrorCode.VALIDATION_ERROR, "Date range must not exceed 366 days.");
         }
         return new Instant[]{effectiveFrom, effectiveTo};
     }

@@ -5,26 +5,18 @@ import kg.tulpar.common.domain.FieldValidationError;
 import kg.tulpar.common.domain.PhoneNumber;
 import kg.tulpar.common.domain.TimeProvider;
 import kg.tulpar.common.domain.TulparException;
-import kg.tulpar.common.domain.enums.AccountStatus;
 import kg.tulpar.common.domain.enums.Gender;
 import kg.tulpar.common.domain.enums.UserRole;
 import kg.tulpar.identity.domain.OtpHasher;
 import kg.tulpar.identity.domain.PhoneValidationService;
-import kg.tulpar.identity.infrastructure.persistence.OtpChallengeEntity;
-import kg.tulpar.identity.infrastructure.persistence.OtpChallengeJpaRepository;
 import kg.tulpar.identity.infrastructure.persistence.RefreshTokenEntity;
-import kg.tulpar.identity.infrastructure.persistence.UserEntity;
-import kg.tulpar.identity.infrastructure.persistence.UserJpaRepository;
 import kg.tulpar.identity.infrastructure.security.JwtTokenService;
 import kg.tulpar.identity.infrastructure.security.RateLimiterService;
 import kg.tulpar.notification.domain.SmsGateway;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 
 @Service
@@ -51,9 +43,8 @@ public class AuthService {
     private final RateLimiterService rateLimiter;
     private final OtpHasher otpHasher;
     private final SmsGateway smsGateway;
-    private final OtpChallengeJpaRepository otpRepo;
-    private final OtpAttemptTxHelper otpAttemptTxHelper;
-    private final UserJpaRepository userRepo;
+    private final OtpAttemptTxHelper otpChallengeTx;
+    private final UserSessionTxService userSessionTx;
     private final RefreshTokenService refreshTokenService;
     private final UserAccountService userAccountService;
     private final TimeProvider timeProvider;
@@ -63,9 +54,8 @@ public class AuthService {
             RateLimiterService rateLimiter,
             OtpHasher otpHasher,
             SmsGateway smsGateway,
-            OtpChallengeJpaRepository otpRepo,
-            OtpAttemptTxHelper otpAttemptTxHelper,
-            UserJpaRepository userRepo,
+            OtpAttemptTxHelper otpChallengeTx,
+            UserSessionTxService userSessionTx,
             RefreshTokenService refreshTokenService,
             UserAccountService userAccountService,
             TimeProvider timeProvider
@@ -74,15 +64,13 @@ public class AuthService {
         this.rateLimiter = rateLimiter;
         this.otpHasher = otpHasher;
         this.smsGateway = smsGateway;
-        this.otpRepo = otpRepo;
-        this.otpAttemptTxHelper = otpAttemptTxHelper;
-        this.userRepo = userRepo;
+        this.otpChallengeTx = otpChallengeTx;
+        this.userSessionTx = userSessionTx;
         this.refreshTokenService = refreshTokenService;
         this.userAccountService = userAccountService;
         this.timeProvider = timeProvider;
     }
 
-    @Transactional
     public OtpRequestResult requestOtp(String rawPhone, UserRole intendedRole, String clientIp) {
         if (intendedRole != null && !intendedRole.isConsumerOrDriver()) {
             throw new TulparException(
@@ -92,28 +80,26 @@ public class AuthService {
             );
         }
         PhoneNumber normalized = phoneValidator.normalizeAndValidate(rawPhone);
-        Optional<UserEntity> existingOpt = userRepo.findByPhone(normalized.e164());
-        if (existingOpt.isPresent() && existingOpt.get().getStatus() != AccountStatus.ACTIVE) {
-            throw new TulparException(ErrorCode.ACCOUNT_BLOCKED, "User account is suspended or blocked.");
-        }
+        boolean isExistingUser = userSessionTx.checkActiveStatusAndExists(normalized.e164());
 
         rateLimiter.checkOtpRequestLimits(normalized.e164(), clientIp);
 
         Instant now = timeProvider.now();
         String code = otpHasher.generateSixDigitCode();
         String hash = otpHasher.hash(normalized.e164(), code);
-        otpRepo.save(new OtpChallengeEntity(normalized.e164(), hash, now.plusSeconds(OTP_EXPIRES_SECONDS), now));
+        otpChallengeTx.saveChallenge(normalized.e164(), hash, now.plusSeconds(OTP_EXPIRES_SECONDS), now);
+
+        // Execute SMS delivery outside DB transaction to avoid holding HikariCP connections across HTTP calls.
         smsGateway.sendOtp(normalized, code);
 
         return new OtpRequestResult(
                 normalized.e164(),
                 OTP_EXPIRES_SECONDS,
                 OTP_RESEND_COOLDOWN_SECONDS,
-                existingOpt.isPresent()
+                isExistingUser
         );
     }
 
-    @Transactional
     public AuthSessionResult verifyOtp(
             String rawPhone,
             String otpCode,
@@ -123,96 +109,30 @@ public class AuthService {
             Gender gender
     ) {
         PhoneNumber normalized = phoneValidator.normalizeAndValidate(rawPhone);
-        Instant now = timeProvider.now();
-
-        OtpChallengeEntity challenge = otpRepo
-                .findTopByPhoneAndConsumedAtIsNullOrderByCreatedAtDesc(normalized.e164())
-                .orElseThrow(() -> new TulparException(ErrorCode.OTP_INVALID, "No active OTP challenge found."));
-
-        if (challenge.isExpired(now)) {
-            throw new TulparException(ErrorCode.OTP_EXPIRED, "OTP code has expired.");
+        OtpAttemptTxHelper.VerifyOutcome outcome = otpChallengeTx.verifyAndConsumeChallenge(normalized.e164(), otpCode);
+        switch (outcome) {
+            case NOT_FOUND -> throw new TulparException(ErrorCode.OTP_INVALID, "No active OTP challenge found.");
+            case EXPIRED -> throw new TulparException(ErrorCode.OTP_EXPIRED, "OTP code has expired.");
+            case EXHAUSTED -> throw new TulparException(ErrorCode.OTP_INVALID, "OTP attempt limit exceeded.");
+            case INVALID_CODE -> throw new TulparException(ErrorCode.OTP_INVALID, "Invalid 6-digit OTP code.");
+            case VERIFIED -> {
+                return userSessionTx.completeSignIn(normalized.e164(), requestedRole, firstName, lastName, gender);
+            }
         }
-        if (challenge.isExhausted()) {
-            throw new TulparException(ErrorCode.OTP_INVALID, "OTP attempt limit exceeded.");
-        }
-        if (!otpHasher.matches(normalized.e164(), otpCode, challenge.getCodeHash())) {
-            otpAttemptTxHelper.recordFailedAttempt(challenge.getId());
-            throw new TulparException(ErrorCode.OTP_INVALID, "Invalid 6-digit OTP code.");
-        }
-
-        challenge.markConsumed(now);
-        otpRepo.save(challenge);
-
-        UserEntity user = userRepo.findByPhone(normalized.e164())
-                .map(existing -> {
-                    if (existing.getStatus() != AccountStatus.ACTIVE) {
-                        throw new TulparException(ErrorCode.ACCOUNT_BLOCKED, "User account is suspended or blocked.");
-                    }
-                    return existing;
-                })
-                .orElseGet(() -> createNewUser(normalized.e164(), requestedRole, firstName, lastName, gender, now));
-
-        RefreshTokenService.TokenPair tokens = refreshTokenService.issueNewFamily(
-                user.getId(),
-                user.getRole(),
-                RefreshTokenEntity.SubjectType.USER,
-                JwtTokenService.AUDIENCE_CLIENT
-        );
-        return new AuthSessionResult(tokens, userAccountService.toUserView(user));
+        throw new IllegalStateException("Unexpected OTP verification outcome");
     }
 
-    @Transactional
     public RefreshTokenService.TokenPair refreshClientToken(String rawRefreshToken) {
         return refreshTokenService.rotate(
                 rawRefreshToken,
                 RefreshTokenEntity.SubjectType.USER,
                 JwtTokenService.AUDIENCE_CLIENT,
-                userId -> {
-                    UserEntity user = userRepo.findById(userId)
-                            .orElseThrow(() -> new TulparException(ErrorCode.REFRESH_TOKEN_INVALID, "User not found."));
-                    if (user.getStatus() != AccountStatus.ACTIVE) {
-                        throw new TulparException(ErrorCode.ACCOUNT_BLOCKED, "User account is suspended or blocked.");
-                    }
-                    return user.getRole();
-                }
+                userSessionTx::loadActiveRoleForRefresh
         ).tokens();
     }
 
-    @Transactional
     public void logoutClient(UUID userId, String rawRefreshToken, String deviceId) {
         refreshTokenService.revokeSingle(rawRefreshToken, userId, RefreshTokenEntity.SubjectType.USER);
         userAccountService.unregisterPushToken(userId, deviceId);
-    }
-
-    private UserEntity createNewUser(
-            String phoneE164,
-            UserRole requestedRole,
-            String firstName,
-            String lastName,
-            Gender gender,
-            Instant now
-    ) {
-        List<FieldValidationError> errors = new ArrayList<>();
-        if (requestedRole == null || !requestedRole.isConsumerOrDriver()) {
-            errors.add(new FieldValidationError("role", "VALIDATION_ERROR", "role must be COMMUTER or DRIVER"));
-        }
-        if (firstName == null || firstName.isBlank()) {
-            errors.add(new FieldValidationError("firstName", "VALIDATION_ERROR", "firstName is required for signup"));
-        }
-        if (lastName == null || lastName.isBlank()) {
-            errors.add(new FieldValidationError("lastName", "VALIDATION_ERROR", "lastName is required for signup"));
-        }
-        if (!errors.isEmpty()) {
-            throw new TulparException(ErrorCode.VALIDATION_ERROR, "New account registration requires role, firstName, and lastName.", errors);
-        }
-        UserEntity created = new UserEntity(
-                phoneE164,
-                requestedRole,
-                firstName.trim(),
-                lastName.trim(),
-                gender != null ? gender : Gender.UNSPECIFIED,
-                now
-        );
-        return userRepo.save(created);
     }
 }

@@ -5,6 +5,7 @@ import com.github.benmanes.caffeine.cache.Caffeine;
 import io.github.bucket4j.Bandwidth;
 import io.github.bucket4j.Bucket;
 import io.github.bucket4j.ConsumptionProbe;
+import io.github.bucket4j.EstimationProbe;
 import kg.tulpar.common.domain.ErrorCode;
 import kg.tulpar.common.domain.TulparException;
 import org.springframework.stereotype.Service;
@@ -36,34 +37,32 @@ public class RateLimiterService {
             .build();
 
     public void checkOtpRequestLimits(String phoneE164, String clientIp) {
-        consumeOrThrow(
-                otpCooldownBuckets,
-                "cd:" + phoneE164,
-                Bandwidth.builder().capacity(1).refillIntervally(1, Duration.ofSeconds(60)).build(),
-                "OTP resend cooldown active. Please wait before requesting another code."
-        );
-        consumeOrThrow(
-                otpHourlyPhoneBuckets,
-                "ph:" + phoneE164,
-                Bandwidth.builder().capacity(5).refillIntervally(5, Duration.ofHours(1)).build(),
-                "Hourly OTP limit exceeded for this phone number."
-        );
-        consumeOrThrow(
-                otpHourlyIpBuckets,
-                "ip:" + (clientIp != null ? clientIp : "unknown"),
-                Bandwidth.builder().capacity(20).refillIntervally(20, Duration.ofHours(1)).build(),
-                "Hourly OTP limit exceeded for this IP address."
-        );
+        String ipKey = "ip:" + (clientIp != null ? clientIp : "unknown");
+        Bucket cooldown = getOrCreate(otpCooldownBuckets, "cd:" + phoneE164,
+                Bandwidth.builder().capacity(1).refillIntervally(1, Duration.ofSeconds(60)).build());
+        Bucket hourlyPhone = getOrCreate(otpHourlyPhoneBuckets, "ph:" + phoneE164,
+                Bandwidth.builder().capacity(5).refillIntervally(5, Duration.ofHours(1)).build());
+        Bucket hourlyIp = getOrCreate(otpHourlyIpBuckets, ipKey,
+                Bandwidth.builder().capacity(20).refillIntervally(20, Duration.ofHours(1)).build());
+
+        // Check availability across all limiters before consuming any token so a rejected check never burns sibling buckets.
+        assertAvailable(cooldown, "OTP resend cooldown active. Please wait before requesting another code.");
+        assertAvailable(hourlyPhone, "Hourly OTP limit exceeded for this phone number.");
+        assertAvailable(hourlyIp, "Hourly OTP limit exceeded for this IP address.");
+
+        consumeOrThrow(cooldown, "OTP resend cooldown active. Please wait before requesting another code.");
+        consumeOrThrow(hourlyPhone, "Hourly OTP limit exceeded for this phone number.");
+        consumeOrThrow(hourlyIp, "Hourly OTP limit exceeded for this IP address.");
     }
 
     public void checkStaffLoginAttempt(String email, String clientIp) {
         String key = email.toLowerCase() + "|" + (clientIp != null ? clientIp : "unknown");
-        consumeOrThrow(
+        Bucket bucket = getOrCreate(
                 staffLoginBuckets,
                 key,
-                Bandwidth.builder().capacity(5).refillIntervally(5, Duration.ofMinutes(15)).build(),
-                "Too many failed staff login attempts. Please retry later."
+                Bandwidth.builder().capacity(5).refillIntervally(5, Duration.ofMinutes(15)).build()
         );
+        consumeOrThrow(bucket, "Too many failed staff login attempts. Please retry later.");
     }
 
     public void resetStaffLoginLimit(String email, String clientIp) {
@@ -71,13 +70,19 @@ public class RateLimiterService {
         staffLoginBuckets.invalidate(key);
     }
 
-    private void consumeOrThrow(
-            Cache<String, Bucket> cache,
-            String key,
-            Bandwidth limit,
-            String message
-    ) {
-        Bucket bucket = cache.get(key, k -> Bucket.builder().addLimit(limit).build());
+    private Bucket getOrCreate(Cache<String, Bucket> cache, String key, Bandwidth limit) {
+        return cache.get(key, k -> Bucket.builder().addLimit(limit).build());
+    }
+
+    private void assertAvailable(Bucket bucket, String message) {
+        EstimationProbe probe = bucket.estimateAbilityToConsume(1);
+        if (!probe.canBeConsumed()) {
+            long waitSeconds = Math.max(1L, TimeUnit.NANOSECONDS.toSeconds(probe.getNanosToWaitForRefill()));
+            throw new TulparException(ErrorCode.RATE_LIMIT_EXCEEDED, message, waitSeconds);
+        }
+    }
+
+    private void consumeOrThrow(Bucket bucket, String message) {
         ConsumptionProbe probe = bucket.tryConsumeAndReturnRemaining(1);
         if (!probe.isConsumed()) {
             long waitSeconds = Math.max(1L, TimeUnit.NANOSECONDS.toSeconds(probe.getNanosToWaitForRefill()));

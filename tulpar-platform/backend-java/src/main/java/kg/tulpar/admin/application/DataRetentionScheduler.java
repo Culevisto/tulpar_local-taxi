@@ -47,21 +47,39 @@ public class DataRetentionScheduler {
                 .update();
 
         int prunedOtp = jdbcClient.sql("""
-                DELETE FROM otp_challenges WHERE created_at < :cutoff
+                DELETE FROM otp_challenges
+                WHERE ctid IN (
+                    SELECT ctid FROM otp_challenges
+                    WHERE created_at < :cutoff
+                    LIMIT :batchLimit
+                )
                 """)
                 .param("cutoff", Timestamp.from(now.minus(OTP_RETENTION_HOURS, ChronoUnit.HOURS)))
+                .param("batchLimit", BATCH_LIMIT)
                 .update();
 
         int prunedIdempotency = jdbcClient.sql("""
-                DELETE FROM idempotency_keys WHERE expires_at < :now
+                DELETE FROM idempotency_keys
+                WHERE ctid IN (
+                    SELECT ctid FROM idempotency_keys
+                    WHERE expires_at < :now
+                    LIMIT :batchLimit
+                )
                 """)
                 .param("now", Timestamp.from(now))
+                .param("batchLimit", BATCH_LIMIT)
                 .update();
 
         int prunedTokens = jdbcClient.sql("""
-                DELETE FROM refresh_tokens WHERE expires_at < :cutoff
+                DELETE FROM refresh_tokens
+                WHERE ctid IN (
+                    SELECT ctid FROM refresh_tokens
+                    WHERE expires_at < :cutoff
+                    LIMIT :batchLimit
+                )
                 """)
                 .param("cutoff", Timestamp.from(now.minus(REFRESH_TOKEN_PRUNE_DAYS, ChronoUnit.DAYS)))
+                .param("batchLimit", BATCH_LIMIT)
                 .update();
 
         if (prunedTelemetry + prunedOtp + prunedIdempotency + prunedTokens > 0) {

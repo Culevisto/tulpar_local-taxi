@@ -2,16 +2,20 @@ package kg.tulpar.trip.application;
 
 import kg.tulpar.common.domain.RouteMetrics;
 import kg.tulpar.common.domain.enums.PaymentStatus;
-import kg.tulpar.common.domain.enums.TripStatus;
 import kg.tulpar.driver.domain.DriverDispatchQueryPort;
 import kg.tulpar.identity.domain.UserQueryPort;
 import kg.tulpar.organization.domain.OrganizationQueryPort;
-import kg.tulpar.trip.domain.TripDefaultPortsConfig;
 import kg.tulpar.trip.domain.TripModels;
+import kg.tulpar.trip.domain.TripPaymentSnapshotPort;
+import kg.tulpar.trip.domain.TripRatingSnapshotPort;
+import kg.tulpar.trip.domain.TripShareSnapshotPort;
+import kg.tulpar.trip.domain.TripStateMachine;
 import kg.tulpar.trip.infrastructure.persistence.TripJdbcRepository;
+import kg.tulpar.trip.infrastructure.persistence.TripStopJdbcRepository;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 @Component
@@ -20,17 +24,17 @@ public class TripAssembler {
     private final UserQueryPort userQueryPort;
     private final DriverDispatchQueryPort driverDispatchPort;
     private final OrganizationQueryPort organizationQueryPort;
-    private final TripDefaultPortsConfig.TripPaymentSnapshotPort paymentSnapshotPort;
-    private final TripDefaultPortsConfig.TripShareSnapshotPort shareSnapshotPort;
-    private final TripDefaultPortsConfig.TripRatingSnapshotPort ratingSnapshotPort;
+    private final TripPaymentSnapshotPort paymentSnapshotPort;
+    private final TripShareSnapshotPort shareSnapshotPort;
+    private final TripRatingSnapshotPort ratingSnapshotPort;
 
     public TripAssembler(
             UserQueryPort userQueryPort,
             DriverDispatchQueryPort driverDispatchPort,
             OrganizationQueryPort organizationQueryPort,
-            TripDefaultPortsConfig.TripPaymentSnapshotPort paymentSnapshotPort,
-            TripDefaultPortsConfig.TripShareSnapshotPort shareSnapshotPort,
-            TripDefaultPortsConfig.TripRatingSnapshotPort ratingSnapshotPort
+            TripPaymentSnapshotPort paymentSnapshotPort,
+            TripShareSnapshotPort shareSnapshotPort,
+            TripRatingSnapshotPort ratingSnapshotPort
     ) {
         this.userQueryPort = userQueryPort;
         this.driverDispatchPort = driverDispatchPort;
@@ -42,10 +46,11 @@ public class TripAssembler {
 
     public TripModels.TripView toTripView(
             TripJdbcRepository.TripRow trip,
-            List<TripJdbcRepository.TripStopRow> stopRows,
+            List<TripStopJdbcRepository.TripStopRow> stopRows,
             UUID viewerUserId
     ) {
         boolean phoneVisible = trip.status().isPhoneVisible();
+        boolean isTerminal = trip.status().isTerminal();
 
         TripModels.CommuterSummaryView commuterView = userQueryPort.findById(trip.commuterId())
                 .map(c -> new TripModels.CommuterSummaryView(
@@ -71,7 +76,8 @@ public class TripAssembler {
                                         d.vehicle().plateNumber(),
                                         d.vehicle().carClass()
                                 ),
-                                d.lat() == null || d.lng() == null ? null : new TripModels.TripLocationView(
+                                // Privacy guard: stop exposing live driver GPS location once a trip finishes/cancels.
+                                (isTerminal || d.lat() == null || d.lng() == null) ? null : new TripModels.TripLocationView(
                                         d.lat(), d.lng(), d.heading(), d.speedKmh(), d.locationUpdatedAt()
                                 )
                         ))
@@ -98,21 +104,20 @@ public class TripAssembler {
                 .toList();
 
         PaymentStatus paymentStatus = paymentSnapshotPort.findByTripId(trip.id())
-                .map(TripDefaultPortsConfig.PaymentSummary::status)
+                .map(TripPaymentSnapshotPort.PaymentSummary::status)
                 .orElse(PaymentStatus.PENDING);
 
-        TripModels.TripShareView shareView = shareSnapshotPort.findActiveByTripId(trip.id())
-                .map(s -> new TripModels.TripShareView(s.active(), s.shareUrl(), s.expiresAt()))
-                .orElse(null);
+        TripModels.TripShareView shareView = isTerminal ? null :
+                shareSnapshotPort.findActiveByTripId(trip.id())
+                        .map(s -> new TripModels.TripShareView(s.active(), s.shareUrl(), s.expiresAt()))
+                        .orElse(null);
 
         boolean myRatingSubmitted = viewerUserId != null
                 && ratingSnapshotPort.hasSubmittedRating(trip.id(), viewerUserId);
 
         RouteMetrics metrics = new RouteMetrics(trip.plannedDistanceMeters(), trip.coveredDistanceMeters());
-        boolean cancellationAllowed = trip.status() != TripStatus.COMPLETED
-                && trip.status() != TripStatus.CANCELLED
-                && trip.status() != TripStatus.NO_DRIVER_FOUND
-                && (trip.status() != TripStatus.IN_PROGRESS || metrics.isCancellationAllowed());
+        boolean cancellationAllowed = TripStateMachine.isParticipantCancellationAllowed(
+                trip.status(), trip.plannedDistanceMeters(), trip.coveredDistanceMeters());
 
         return new TripModels.TripView(
                 trip.id(),
@@ -145,6 +150,33 @@ public class TripAssembler {
                         trip.cancelledAt()
                 )
         );
+    }
+
+    public List<TripModels.TripSummaryView> toTripSummaryViews(
+            List<TripJdbcRepository.SummaryRow> rows,
+            UUID viewerUserId
+    ) {
+        if (rows.isEmpty()) {
+            return List.of();
+        }
+        Set<UUID> ratedTripIds = viewerUserId != null
+                ? ratingSnapshotPort.findRatedTripIds(rows.stream().map(TripJdbcRepository.SummaryRow::id).toList(), viewerUserId)
+                : Set.of();
+        return rows.stream()
+                .map(row -> new TripModels.TripSummaryView(
+                        row.id(),
+                        row.status(),
+                        row.orderType(),
+                        row.carClass(),
+                        row.lockedFareMinorUnits(),
+                        row.currency(),
+                        row.pickupAddress(),
+                        row.finalDropoffAddress(),
+                        row.createdAt(),
+                        row.completedAt(),
+                        ratedTripIds.contains(row.id())
+                ))
+                .toList();
     }
 
     public TripModels.TripSummaryView toTripSummaryView(

@@ -8,8 +8,11 @@ import kg.tulpar.common.api.CursorPage;
 import kg.tulpar.common.domain.enums.PaymentMethod;
 import kg.tulpar.common.domain.enums.TripStatus;
 import kg.tulpar.identity.infrastructure.security.AuthenticatedPrincipal;
-import kg.tulpar.trip.application.TripDispatchService;
-import kg.tulpar.trip.application.TripLifecycleService;
+import kg.tulpar.trip.application.DispatchOfferResponseService;
+import kg.tulpar.trip.application.TripCancellationService;
+import kg.tulpar.trip.application.TripCreationService;
+import kg.tulpar.trip.application.TripProgressionService;
+import kg.tulpar.trip.application.TripReadService;
 import kg.tulpar.trip.domain.TripModels;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -51,15 +54,24 @@ public class TripController {
     ) {
     }
 
-    private final TripLifecycleService lifecycleService;
-    private final TripDispatchService dispatchService;
+    private final TripCreationService creationService;
+    private final TripReadService readService;
+    private final TripCancellationService cancellationService;
+    private final TripProgressionService progressionService;
+    private final DispatchOfferResponseService offerResponseService;
 
     public TripController(
-            TripLifecycleService lifecycleService,
-            TripDispatchService dispatchService
+            TripCreationService creationService,
+            TripReadService readService,
+            TripCancellationService cancellationService,
+            TripProgressionService progressionService,
+            DispatchOfferResponseService offerResponseService
     ) {
-        this.lifecycleService = lifecycleService;
-        this.dispatchService = dispatchService;
+        this.creationService = creationService;
+        this.readService = readService;
+        this.cancellationService = cancellationService;
+        this.progressionService = progressionService;
+        this.offerResponseService = offerResponseService;
     }
 
     @PostMapping
@@ -70,7 +82,7 @@ public class TripController {
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @Valid @RequestBody CreateTripRequest request
     ) {
-        return lifecycleService.createTrip(
+        return creationService.createTrip(
                 principal.subjectId(),
                 request.quoteId(),
                 request.paymentMethod(),
@@ -84,7 +96,7 @@ public class TripController {
     public ResponseEntity<TripModels.TripView> getActiveTrip(
             @AuthenticationPrincipal AuthenticatedPrincipal principal
     ) {
-        return lifecycleService.getActiveTrip(principal.subjectId())
+        return readService.getActiveTrip(principal.subjectId())
                 .map(ResponseEntity::ok)
                 .orElseGet(() -> ResponseEntity.noContent().build());
     }
@@ -97,7 +109,7 @@ public class TripController {
             @RequestParam(required = false) String cursor,
             @RequestParam(required = false) Integer limit
     ) {
-        return lifecycleService.listMyTrips(principal.subjectId(), status, cursor, limit);
+        return readService.listMyTrips(principal.subjectId(), status, cursor, limit);
     }
 
     @GetMapping("/{tripId}")
@@ -106,7 +118,7 @@ public class TripController {
             @AuthenticationPrincipal AuthenticatedPrincipal principal,
             @PathVariable UUID tripId
     ) {
-        return lifecycleService.getTripForParticipant(tripId, principal.subjectId());
+        return readService.getTripForParticipant(tripId, principal.subjectId());
     }
 
     @PostMapping("/{tripId}/cancel")
@@ -116,7 +128,7 @@ public class TripController {
             @PathVariable UUID tripId,
             @Valid @RequestBody CancelTripRequest request
     ) {
-        return lifecycleService.cancelTrip(
+        return cancellationService.cancelTrip(
                 tripId,
                 principal.subjectId(),
                 principal.role().name(),
@@ -132,7 +144,7 @@ public class TripController {
             @PathVariable UUID offerId,
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey
     ) {
-        return dispatchService.acceptOffer(tripId, offerId, principal.subjectId(), idempotencyKey);
+        return offerResponseService.acceptOffer(tripId, offerId, principal.subjectId(), idempotencyKey);
     }
 
     @PostMapping("/{tripId}/offers/{offerId}/decline")
@@ -144,7 +156,7 @@ public class TripController {
             @PathVariable UUID offerId,
             @RequestBody(required = false) DeclineOfferRequest request
     ) {
-        dispatchService.declineOffer(
+        offerResponseService.declineOffer(
                 tripId, offerId, principal.subjectId(), request != null ? request.reason() : null);
     }
 
@@ -155,7 +167,7 @@ public class TripController {
             @PathVariable UUID tripId,
             @Valid @RequestBody TransitionStatusRequest request
     ) {
-        return lifecycleService.transitionStatusByDriver(
+        return progressionService.transitionStatusByDriver(
                 tripId, principal.subjectId(), request.targetStatus(), request.lat(), request.lng());
     }
 
@@ -166,6 +178,6 @@ public class TripController {
             @PathVariable UUID tripId,
             @PathVariable UUID stopId
     ) {
-        return lifecycleService.completeStopByDriver(tripId, stopId, principal.subjectId());
+        return progressionService.completeStopByDriver(tripId, stopId, principal.subjectId());
     }
 }

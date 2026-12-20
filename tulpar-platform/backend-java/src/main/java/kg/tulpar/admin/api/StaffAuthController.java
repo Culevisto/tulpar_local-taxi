@@ -47,7 +47,7 @@ public class StaffAuthController {
             @Valid @RequestBody StaffLoginRequest request,
             HttpServletRequest httpRequest
     ) {
-        String ip = extractClientIp(httpRequest);
+        String ip = httpRequest.getRemoteAddr();
         StaffAuthService.StaffLoginResult result = staffAuthService.login(request.email(), request.password(), ip);
         return new StaffLoginResponse(
                 result.tokens().accessToken(),
@@ -77,13 +77,5 @@ public class StaffAuthController {
             @RequestBody(required = false) AuthDtos.RefreshRequest request
     ) {
         staffAuthService.logout(principal.subjectId(), request != null ? request.refreshToken() : null);
-    }
-
-    private String extractClientIp(HttpServletRequest req) {
-        String forwarded = req.getHeader("X-Forwarded-For");
-        if (forwarded != null && !forwarded.isBlank()) {
-            return forwarded.split(",")[0].trim();
-        }
-        return req.getRemoteAddr();
     }
 }

@@ -2,7 +2,6 @@ package kg.tulpar.rating.infrastructure.persistence;
 
 import kg.tulpar.common.api.CursorCodec;
 import kg.tulpar.common.api.CursorPage;
-import kg.tulpar.common.api.PageInfo;
 import kg.tulpar.common.domain.TimeProvider;
 import kg.tulpar.common.domain.enums.ComplaintStatus;
 import kg.tulpar.rating.domain.RatingAdminPort;
@@ -12,8 +11,11 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 @Repository
@@ -70,6 +72,22 @@ public class RatingJdbcRepository {
                 .optional()
                 .orElse(null);
         return found != null;
+    }
+
+    @Transactional(readOnly = true)
+    public Set<UUID> findRatedTripIds(Collection<UUID> tripIds, UUID raterId) {
+        if (tripIds == null || tripIds.isEmpty() || raterId == null) {
+            return Set.of();
+        }
+        List<UUID> found = jdbcClient.sql("""
+                SELECT trip_id FROM ratings
+                WHERE rater_id = :raterId AND trip_id IN (:tripIds)
+                """)
+                .param("raterId", raterId)
+                .param("tripIds", tripIds)
+                .query(UUID.class)
+                .list();
+        return new HashSet<>(found);
     }
 
     @Transactional
@@ -183,12 +201,7 @@ public class RatingJdbcRepository {
                 .query(this::mapComplaint)
                 .list();
 
-        boolean hasNext = rows.size() > normalizedLimit;
-        List<RatingAdminPort.ComplaintView> page = hasNext ? rows.subList(0, normalizedLimit) : rows;
-        String nextCursor = hasNext && !page.isEmpty()
-                ? CursorCodec.encode(new CursorCodec.CursorToken(page.getLast().createdAt(), page.getLast().id()))
-                : null;
-        return new CursorPage<>(page, new PageInfo(nextCursor, hasNext, normalizedLimit));
+        return CursorPage.of(rows, normalizedLimit, c -> new CursorCodec.CursorToken(c.createdAt(), c.id()));
     }
 
     private RatingAdminPort.ComplaintView mapComplaint(java.sql.ResultSet rs, int rowNum) throws java.sql.SQLException {

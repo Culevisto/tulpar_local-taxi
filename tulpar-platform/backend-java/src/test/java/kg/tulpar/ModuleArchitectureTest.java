@@ -12,6 +12,7 @@ import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
 import com.tngtech.archunit.library.dependencies.SlicesRuleDefinition;
+import kg.tulpar.common.domain.Money;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Primary;
@@ -31,7 +32,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.fields;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noFields;
 
 @AnalyzeClasses(packages = "kg.tulpar", importOptions = ImportOption.DoNotIncludeTests.class)
 class ModuleArchitectureTest {
@@ -220,6 +223,33 @@ class ModuleArchitectureTest {
                     .that().resideInAPackage("..domain..")
                     .should().dependOnClassesThat().resideInAPackage("..infrastructure..")
                     .allowEmptyShould(true);
+
+    @ArchTest
+    static final ArchRule noFieldAutowiredInjection =
+            noFields()
+                    .should().beAnnotatedWith(Autowired.class);
+
+    @ArchTest
+    static final ArchRule moneyMustUseIntegerMinorUnitsNotFloatingPoint =
+            fields()
+                    .that().areDeclaredIn(Money.class)
+                    .and().areNotStatic()
+                    .should().notHaveRawType(double.class)
+                    .andShould().notHaveRawType(float.class);
+
+    @ArchTest
+    static final ArchRule noHaversineTrigonometryInProductionModules =
+            noClasses()
+                    .that().resideInAnyPackage(
+                            "kg.tulpar.geo..",
+                            "kg.tulpar.driver..",
+                            "kg.tulpar.trip..",
+                            "kg.tulpar.pricing..",
+                            "kg.tulpar.analytics.."
+                    )
+                    .should().callMethod(Math.class, "sin", double.class)
+                    .orShould().callMethod(Math.class, "cos", double.class)
+                    .orShould().callMethod(Math.class, "atan2", double.class, double.class);
 
     @ArchTest
     static final ArchRule moduleSlicesShouldBeFreeOfCycles =

@@ -6,6 +6,7 @@ import kg.tulpar.common.domain.ErrorCode;
 import kg.tulpar.common.domain.GeoPoint;
 import kg.tulpar.common.domain.TimeProvider;
 import kg.tulpar.common.domain.TulparException;
+import kg.tulpar.geo.domain.EntryPointAdminPort;
 import kg.tulpar.geo.domain.EntryPointQueryPort;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -15,12 +16,15 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Repository
-public class EntryPointJdbcRepository implements EntryPointQueryPort {
+public class EntryPointJdbcRepository implements EntryPointQueryPort, EntryPointAdminPort {
 
     private static final String SELECT_COLS = """
             id, name_en, name_ky, address,
@@ -96,6 +100,21 @@ public class EntryPointJdbcRepository implements EntryPointQueryPort {
                 .param("id", entryPointId)
                 .query((rs, rowNum) -> mapSnapshot(rs))
                 .optional();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<UUID, EntryPointSnapshot> findActiveByIds(Collection<UUID> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return Map.of();
+        }
+        String sql = "SELECT " + SELECT_COLS + " FROM entry_points WHERE id IN (:ids) AND deleted_at IS NULL";
+        return jdbcClient.sql(sql)
+                .param("ids", ids)
+                .query((rs, rowNum) -> mapSnapshot(rs))
+                .list()
+                .stream()
+                .collect(Collectors.toMap(EntryPointSnapshot::id, s -> s));
     }
 
     @Override

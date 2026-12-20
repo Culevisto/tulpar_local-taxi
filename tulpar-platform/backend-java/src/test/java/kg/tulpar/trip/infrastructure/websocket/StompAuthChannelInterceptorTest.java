@@ -5,7 +5,9 @@ import kg.tulpar.common.domain.SystemTimeProvider;
 import kg.tulpar.common.domain.TulparException;
 import kg.tulpar.common.domain.enums.UserRole;
 import kg.tulpar.common.infrastructure.TulparProperties;
+import kg.tulpar.driver.domain.DriverAvailabilityPort;
 import kg.tulpar.identity.infrastructure.security.JwtTokenService;
+import kg.tulpar.identity.infrastructure.security.SubjectStatusValidator;
 import kg.tulpar.trip.domain.ShareTokenValidationPort;
 import kg.tulpar.trip.domain.TripQueryPort;
 import org.junit.jupiter.api.BeforeEach;
@@ -33,6 +35,8 @@ import static org.mockito.Mockito.when;
 class StompAuthChannelInterceptorTest {
 
     @Mock
+    private DriverAvailabilityPort driverAvailabilityPort;
+    @Mock
     private ShareTokenValidationPort shareTokenPort;
     @Mock
     private TripQueryPort tripQueryPort;
@@ -53,7 +57,8 @@ class StompAuthChannelInterceptorTest {
                 new TulparProperties.GeoProperties("", "TulparTest")
         );
         jwtTokenService = new JwtTokenService(props, new SystemTimeProvider());
-        interceptor = new StompAuthChannelInterceptor(jwtTokenService, List.of(), shareTokenPort, tripQueryPort);
+        interceptor = new StompAuthChannelInterceptor(
+                jwtTokenService, List.of(), driverAvailabilityPort, shareTokenPort, tripQueryPort);
     }
 
     @Test
@@ -94,12 +99,19 @@ class StompAuthChannelInterceptorTest {
         assertThatThrownBy(() -> interceptor.preSend(subscribeFrame("/user/queue/driver/offers", principal), dummyChannel))
                 .isInstanceOf(MessagingException.class);
 
-        // Driver can SEND telemetry and subscribe to driver offers
+        // Verified driver can SEND telemetry and subscribe to driver offers; unverified/suspended driver is denied
+        when(driverAvailabilityPort.isVerifiedActive(driverId)).thenReturn(true);
         String driverJwt = jwtTokenService.issueAccessToken(driverId, UserRole.DRIVER, JwtTokenService.AUDIENCE_CLIENT).token();
         Message<?> driverConn = interceptor.preSend(connectFrame("Bearer " + driverJwt, null), dummyChannel);
         var driverPrincipal = (StompAuthChannelInterceptor.StompUserPrincipal) StompHeaderAccessor.wrap(driverConn).getUser();
         interceptor.preSend(subscribeFrame("/user/queue/driver/offers", driverPrincipal), dummyChannel);
         interceptor.preSend(sendFrame("/app/driver/telemetry", driverPrincipal), dummyChannel);
+
+        when(driverAvailabilityPort.isVerifiedActive(driverId)).thenReturn(false);
+        assertThatThrownBy(() -> interceptor.preSend(subscribeFrame("/user/queue/driver/offers", driverPrincipal), dummyChannel))
+                .isInstanceOf(MessagingException.class);
+        assertThatThrownBy(() -> interceptor.preSend(sendFrame("/app/driver/telemetry", driverPrincipal), dummyChannel))
+                .isInstanceOf(MessagingException.class);
     }
 
     @Test

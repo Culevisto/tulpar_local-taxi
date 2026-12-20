@@ -81,6 +81,7 @@ public final class TripDomainEvents {
             UUID tripId,
             UUID commuterId,
             UUID driverId,
+            TripStatus status,
             double lat,
             double lng,
             Double heading,

@@ -3,8 +3,7 @@ package kg.tulpar.sharing.application;
 import kg.tulpar.common.domain.TimeProvider;
 import kg.tulpar.sharing.infrastructure.persistence.ShareTripJdbcRepository;
 import kg.tulpar.trip.domain.ShareTokenValidationPort;
-import kg.tulpar.trip.domain.TripDefaultPortsConfig;
-import org.springframework.context.annotation.Primary;
+import kg.tulpar.trip.domain.TripShareSnapshotPort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -16,10 +15,9 @@ import java.util.UUID;
  * Pure read-only share-token validation and trip-share summary lookup without trip-module cycles.
  */
 @Service
-@Primary
 public class ShareTripQueryService implements
         ShareTokenValidationPort,
-        TripDefaultPortsConfig.TripShareSnapshotPort {
+        TripShareSnapshotPort {
 
     private final ShareTripJdbcRepository repo;
     private final ActiveShareTokenStore tokenStore;
@@ -49,13 +47,13 @@ public class ShareTripQueryService implements
 
     @Override
     @Transactional(readOnly = true)
-    public Optional<TripDefaultPortsConfig.ShareTripSummary> findActiveByTripId(UUID tripId) {
+    public Optional<TripShareSnapshotPort.ShareTripSummary> findActiveByTripId(UUID tripId) {
         Instant now = timeProvider.now();
         return repo.findLatestActiveByTripId(tripId, now)
                 .map(row -> {
                     String cachedToken = tokenStore.getIfPresent(tripId);
                     String shareUrl = cachedToken != null ? tokenStore.buildShareUrl(cachedToken) : null;
-                    return new TripDefaultPortsConfig.ShareTripSummary(true, shareUrl, row.expiresAt());
+                    return new TripShareSnapshotPort.ShareTripSummary(true, shareUrl, row.expiresAt());
                 });
     }
 }

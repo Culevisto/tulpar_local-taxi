@@ -1,7 +1,6 @@
 package kg.tulpar.identity;
 
 import kg.tulpar.AbstractPostgisIT;
-import kg.tulpar.admin.application.AdminGovernanceService;
 import kg.tulpar.admin.infrastructure.persistence.AuditLogJpaRepository;
 import kg.tulpar.admin.infrastructure.persistence.StaffUserEntity;
 import kg.tulpar.admin.infrastructure.persistence.StaffUserJpaRepository;
@@ -25,6 +24,13 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -138,5 +144,65 @@ class AuthSecurityIT extends AbstractPostgisIT {
                 .andExpect(status().isCreated());
 
         assertThat(auditLogRepo.count()).isEqualTo(auditBefore + 1);
+    }
+
+    @Test
+    void concurrentOtpVerifyConsumesOnceAndConcurrentRefreshRevokesOnReplay() throws Exception {
+        AtomicReference<String> codeRef = new AtomicReference<>();
+        doAnswer(inv -> {
+            codeRef.set(inv.getArgument(1));
+            return null;
+        }).when(smsGateway).sendOtp(any(), any());
+
+        authService.requestOtp("+996702223344", UserRole.COMMUTER, "10.0.0.99");
+        String code = codeRef.get();
+
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch gate = new CountDownLatch(1);
+        List<Future<String>> otpFutures = new ArrayList<>();
+        for (int i = 0; i < 2; i++) {
+            otpFutures.add(pool.submit(() -> {
+                gate.await();
+                try {
+                    return authService.verifyOtp(
+                            "+996702223344", code, UserRole.COMMUTER, "Bermet", "Asanova", Gender.FEMALE)
+                            .tokens().refreshToken();
+                } catch (TulparException ex) {
+                    return "ERR:" + ex.getErrorCode().name();
+                }
+            }));
+        }
+        gate.countDown();
+        String r1 = otpFutures.get(0).get();
+        String r2 = otpFutures.get(1).get();
+        assertThat(List.of(r1, r2).stream().filter(s -> !s.startsWith("ERR:")).count()).isEqualTo(1);
+        assertThat(List.of(r1, r2).stream().filter(s -> s.startsWith("ERR:")).count()).isEqualTo(1);
+
+        String validRefresh = r1.startsWith("ERR:") ? r2 : r1;
+        CountDownLatch refreshGate = new CountDownLatch(1);
+        Future<String> rf1 = pool.submit(() -> {
+            refreshGate.await();
+            try {
+                return "OK:" + authService.refreshClientToken(validRefresh).refreshToken();
+            } catch (TulparException ex) {
+                return "ERR:" + ex.getErrorCode().name();
+            }
+        });
+        Future<String> rf2 = pool.submit(() -> {
+            refreshGate.await();
+            try {
+                return "OK:" + authService.refreshClientToken(validRefresh).refreshToken();
+            } catch (TulparException ex) {
+                return "ERR:" + ex.getErrorCode().name();
+            }
+        });
+        refreshGate.countDown();
+        String refOut1 = rf1.get();
+        String refOut2 = rf2.get();
+        pool.shutdown();
+
+        long refreshSuccesses = List.of(refOut1, refOut2).stream().filter(s -> s.startsWith("OK:")).count();
+        assertThat(refreshSuccesses).isEqualTo(1L);
+        assertThat(List.of(refOut1, refOut2)).anyMatch(s -> s.equals("ERR:REFRESH_TOKEN_INVALID"));
     }
 }

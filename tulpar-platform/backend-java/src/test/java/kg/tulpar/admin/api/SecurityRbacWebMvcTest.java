@@ -1,6 +1,9 @@
 package kg.tulpar.admin.api;
 
-import kg.tulpar.admin.application.AdminGovernanceService;
+import kg.tulpar.admin.application.AuditLogQueryService;
+import kg.tulpar.admin.application.StaffManagementService;
+import kg.tulpar.admin.application.SystemSettingsService;
+import kg.tulpar.admin.application.UserModerationService;
 import kg.tulpar.admin.domain.SystemSettingsPort;
 import kg.tulpar.common.api.CursorPage;
 import kg.tulpar.common.api.GlobalExceptionHandler;
@@ -94,7 +97,16 @@ class SecurityRbacWebMvcTest {
     private JwtTokenService jwtTokenService;
 
     @MockitoBean
-    private AdminGovernanceService governanceService;
+    private UserModerationService userModerationService;
+
+    @MockitoBean
+    private AuditLogQueryService auditLogQueryService;
+
+    @MockitoBean
+    private SystemSettingsService systemSettingsService;
+
+    @MockitoBean
+    private StaffManagementService staffManagementService;
 
     @MockitoBean
     private UserAccountService userAccountService;
@@ -131,9 +143,9 @@ class SecurityRbacWebMvcTest {
         String adminToken = jwtTokenService.issueAccessToken(
                 UUID.randomUUID(), UserRole.ADMIN, JwtTokenService.AUDIENCE_CRM).token();
 
-        when(governanceService.listAuditLogs(any(), any(), any(), any(), any(), any(), any()))
+        when(auditLogQueryService.listAuditLogs(any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(new CursorPage<>(List.of(), new PageInfo(null, false, 20)));
-        when(governanceService.getSettings())
+        when(systemSettingsService.getSettings())
                 .thenReturn(new SystemSettingsPort.SettingsView(3.0, 20, 300, List.of("700")));
 
         mockMvc.perform(get("/api/v1/admin/settings")

@@ -8,7 +8,7 @@ import kg.tulpar.common.domain.enums.OrderType;
 import kg.tulpar.common.domain.enums.PaymentMethod;
 import kg.tulpar.common.domain.enums.TripStatus;
 import kg.tulpar.common.infrastructure.TulparProperties;
-import kg.tulpar.identity.domain.UserQueryPort;
+import kg.tulpar.identity.domain.UserModerationPort;
 import kg.tulpar.rating.application.RatingAndComplaintService;
 import kg.tulpar.rating.infrastructure.persistence.RatingJdbcRepository;
 import kg.tulpar.sharing.infrastructure.persistence.ShareTripJdbcRepository;
@@ -51,7 +51,7 @@ class ShareTripAndRatingTest {
     @Mock
     private TripQueryPort tripQueryPort;
     @Mock
-    private UserQueryPort userQueryPort;
+    private UserModerationPort userModerationPort;
     @Mock
     private SimpMessagingTemplate messagingTemplate;
     @Mock
@@ -79,7 +79,7 @@ class ShareTripAndRatingTest {
                 null, null, null);
         shareTripService = new ShareTripService(
                 shareRepo, tripQueryPort, new ActiveShareTokenStore(props), messagingTemplate, eventPublisher, tp);
-        ratingService = new RatingAndComplaintService(ratingRepo, tripQueryPort, userQueryPort, tp);
+        ratingService = new RatingAndComplaintService(ratingRepo, tripQueryPort, userModerationPort, tp);
     }
 
     @Test
@@ -133,7 +133,7 @@ class ShareTripAndRatingTest {
 
         var created = ratingService.submitRating(tripId, commuterId, 5, "Clean car");
         assertThat(created.score()).isEqualTo(5);
-        verify(userQueryPort).addRating(driverId, 5);
+        verify(userModerationPort).addRating(driverId, 5);
 
         doThrow(new DataIntegrityViolationException("uq_trip_direction"))
                 .when(ratingRepo).insertRating(any(), eq(tripId), eq(commuterId), eq(driverId),

@@ -14,14 +14,21 @@ fi
 mkdir -p "$BACKUP_DIR"
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 OUT_FILE="${BACKUP_DIR}/tulpar_${STAMP}.dump"
+TMP_FILE="${OUT_FILE}.tmp"
+trap 'rm -f "$TMP_FILE"' EXIT
 
 echo "Creating PostGIS custom-format dump at ${OUT_FILE}..."
 if [[ "$POSTGRES_HOST" == "localhost" || "$POSTGRES_HOST" == "127.0.0.1" ]] \
    && command -v docker >/dev/null 2>&1 \
    && docker ps --format '{{.Names}}' | grep -qx "$POSTGRES_CONTAINER"; then
-  # Match server version (PostgreSQL 16.4) to avoid host pg_dump version skew (e.g., PG 17/18 GUCs).
-  docker exec -e PGPASSWORD="${PGPASSWORD:-}" "$POSTGRES_CONTAINER" \
-    pg_dump -Fc -U "$POSTGRES_USER" -d "$POSTGRES_DB" > "$OUT_FILE"
+  # Match server version (PostgreSQL 16.4) to avoid host pg_dump version skew.
+  if [[ -n "${PGPASSWORD:-}" ]]; then
+    docker exec -e "PGPASSWORD=$PGPASSWORD" "$POSTGRES_CONTAINER" \
+      pg_dump -Fc -U "$POSTGRES_USER" -d "$POSTGRES_DB" > "$TMP_FILE"
+  else
+    docker exec "$POSTGRES_CONTAINER" \
+      pg_dump -Fc -U "$POSTGRES_USER" -d "$POSTGRES_DB" > "$TMP_FILE"
+  fi
 else
   pg_dump \
     -Fc \
@@ -29,7 +36,9 @@ else
     -p "$POSTGRES_PORT" \
     -U "$POSTGRES_USER" \
     -d "$POSTGRES_DB" \
-    -f "$OUT_FILE"
+    -f "$TMP_FILE"
 fi
 
+test -s "$TMP_FILE"
+mv "$TMP_FILE" "$OUT_FILE"
 echo "Backup completed: ${OUT_FILE}"

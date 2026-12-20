@@ -1,6 +1,7 @@
 package kg.tulpar.trip.api;
 
 import kg.tulpar.admin.api.AdminTripController;
+import kg.tulpar.admin.application.AdminTripCommandService;
 import kg.tulpar.admin.application.AdminTripQueryService;
 import kg.tulpar.common.api.GlobalExceptionHandler;
 import kg.tulpar.common.api.RequestCorrelationFilter;
@@ -17,8 +18,12 @@ import kg.tulpar.identity.infrastructure.security.JwtTokenService;
 import kg.tulpar.identity.infrastructure.security.ProblemDetailResponseWriter;
 import kg.tulpar.identity.infrastructure.security.SecurityConfig;
 import kg.tulpar.identity.infrastructure.security.SubjectStatusValidator;
-import kg.tulpar.trip.application.TripDispatchService;
-import kg.tulpar.trip.application.TripLifecycleService;
+import kg.tulpar.trip.application.DispatchOfferResponseService;
+import kg.tulpar.trip.application.TripCancellationService;
+import kg.tulpar.trip.application.TripCreationService;
+import kg.tulpar.trip.application.TripProgressionService;
+import kg.tulpar.trip.application.TripReadService;
+import kg.tulpar.trip.domain.TripAdminPort;
 import kg.tulpar.trip.domain.TripModels;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -93,10 +98,22 @@ class TripAndAdminTripWebMvcTest {
     private JwtTokenService jwtTokenService;
 
     @MockitoBean
-    private TripLifecycleService lifecycleService;
+    private TripCreationService creationService;
 
     @MockitoBean
-    private TripDispatchService dispatchService;
+    private TripReadService readService;
+
+    @MockitoBean
+    private TripCancellationService cancellationService;
+
+    @MockitoBean
+    private TripProgressionService progressionService;
+
+    @MockitoBean
+    private DispatchOfferResponseService offerResponseService;
+
+    @MockitoBean
+    private AdminTripCommandService adminTripCommandService;
 
     @MockitoBean
     private AdminTripQueryService adminTripQueryService;
@@ -122,7 +139,7 @@ class TripAndAdminTripWebMvcTest {
                 new TripModels.TripTimestampsView(Instant.now(), null, null, null, null, null));
 
         String idempKey = UUID.randomUUID().toString();
-        when(lifecycleService.createTrip(eq(commuterId), eq(quoteId), eq(PaymentMethod.MOCK_QR), eq("Gate 2"), eq(idempKey)))
+        when(creationService.createTrip(eq(commuterId), eq(quoteId), eq(PaymentMethod.MOCK_QR), eq("Gate 2"), eq(idempKey)))
                 .thenReturn(sampleTrip);
 
         // COMMUTER creates trip -> 201 Created
@@ -144,7 +161,7 @@ class TripAndAdminTripWebMvcTest {
                 .andExpect(status().isForbidden());
 
         // GET /trips/active returns 204 when empty
-        when(lifecycleService.getActiveTrip(driverId)).thenReturn(Optional.empty());
+        when(readService.getActiveTrip(driverId)).thenReturn(Optional.empty());
         mockMvc.perform(get("/api/v1/trips/active")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + driverJwt))
                 .andExpect(status().isNoContent());
@@ -157,7 +174,7 @@ class TripAndAdminTripWebMvcTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errorCode").value("VALIDATION_ERROR"));
 
-        when(lifecycleService.forceCancelTrip(tripId, managerId, "MANAGER", "Vehicle breakdown at 80% route"))
+        when(adminTripCommandService.forceCancelTrip(tripId, managerId, "MANAGER", "Vehicle breakdown at 80% route"))
                 .thenReturn(sampleTrip);
         mockMvc.perform(post("/api/v1/admin/trips/{tripId}/force-cancel", tripId)
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + managerJwt)
@@ -170,7 +187,7 @@ class TripAndAdminTripWebMvcTest {
                 new AdminTripQueryService.TripAdminDetail(
                         sampleTrip,
                         List.of(),
-                        new kg.tulpar.trip.domain.TripDefaultPortsConfig.PaymentAdminSnapshot(
+                        new kg.tulpar.trip.domain.TripPaymentSnapshotPort.PaymentAdminSnapshot(
                                 UUID.randomUUID(), PaymentMethod.MOCK_QR, PaymentStatus.PAID,
                                 27500L, "KGS", "mock-1", Instant.now()),
                         List.of(),

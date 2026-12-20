@@ -8,13 +8,16 @@ import kg.tulpar.common.domain.TulparException;
 import kg.tulpar.identity.domain.UserQueryPort;
 import kg.tulpar.organization.domain.OrganizationAdminPort;
 import kg.tulpar.organization.domain.OrganizationInvoicePort;
+import kg.tulpar.organization.infrastructure.persistence.OrganizationInvoiceJdbcRepository;
 import kg.tulpar.organization.infrastructure.persistence.OrganizationJdbcRepository;
+import kg.tulpar.organization.infrastructure.persistence.OrganizationMemberJdbcRepository;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 @Service
@@ -23,10 +26,19 @@ public class OrganizationMembershipService implements
         OrganizationInvoicePort {
 
     private final OrganizationJdbcRepository orgRepo;
+    private final OrganizationMemberJdbcRepository memberRepo;
+    private final OrganizationInvoiceJdbcRepository invoiceRepo;
     private final UserQueryPort userQueryPort;
 
-    public OrganizationMembershipService(OrganizationJdbcRepository orgRepo, UserQueryPort userQueryPort) {
+    public OrganizationMembershipService(
+            OrganizationJdbcRepository orgRepo,
+            OrganizationMemberJdbcRepository memberRepo,
+            OrganizationInvoiceJdbcRepository invoiceRepo,
+            UserQueryPort userQueryPort
+    ) {
         this.orgRepo = orgRepo;
+        this.memberRepo = memberRepo;
+        this.invoiceRepo = invoiceRepo;
         this.userQueryPort = userQueryPort;
     }
 
@@ -51,11 +63,17 @@ public class OrganizationMembershipService implements
             );
             return orgRepo.findDetailById(id).orElseThrow();
         } catch (DataIntegrityViolationException ex) {
-            throw new TulparException(
-                    ErrorCode.VALIDATION_ERROR,
-                    "Organization with the same Tax ID already exists.",
-                    List.of(new FieldValidationError("taxId", "DUPLICATE_TAX_ID", "Duplicate Tax ID"))
-            );
+            String causeMsg = ex.getMostSpecificCause() != null
+                    ? ex.getMostSpecificCause().getMessage().toLowerCase(Locale.ROOT)
+                    : "";
+            if (causeMsg.contains("tax_id")) {
+                throw new TulparException(
+                        ErrorCode.VALIDATION_ERROR,
+                        "Organization with the same Tax ID already exists.",
+                        List.of(new FieldValidationError("taxId", "DUPLICATE_TAX_ID", "Duplicate Tax ID"))
+                );
+            }
+            throw ex;
         }
     }
 
@@ -84,7 +102,7 @@ public class OrganizationMembershipService implements
     @Transactional(readOnly = true)
     public List<OrganizationMemberView> listMembers(UUID orgId) {
         requireOrg(orgId);
-        return orgRepo.listMembers(orgId);
+        return memberRepo.listMembers(orgId);
     }
 
     @Override
@@ -95,7 +113,7 @@ public class OrganizationMembershipService implements
         UserQueryPort.UserSnapshot user = userQueryPort.findByPhone(e164)
                 .orElseThrow(() -> new TulparException(ErrorCode.RESOURCE_NOT_FOUND, "User not found for phone " + e164));
         try {
-            orgRepo.addMember(orgId, user.id());
+            memberRepo.addMember(orgId, user.id());
         } catch (DataIntegrityViolationException ex) {
             throw new TulparException(
                     ErrorCode.VALIDATION_ERROR,
@@ -103,7 +121,7 @@ public class OrganizationMembershipService implements
                     List.of(new FieldValidationError("phone", "ALREADY_MEMBER", "User is already in an organization"))
             );
         }
-        return orgRepo.listMembers(orgId).stream()
+        return memberRepo.listMembers(orgId).stream()
                 .filter(m -> m.userId().equals(user.id()))
                 .findFirst()
                 .orElseThrow();
@@ -113,7 +131,7 @@ public class OrganizationMembershipService implements
     @Transactional
     public void removeMember(UUID orgId, UUID userId) {
         requireOrg(orgId);
-        int deleted = orgRepo.removeMember(orgId, userId);
+        int deleted = memberRepo.removeMember(orgId, userId);
         if (deleted == 0) {
             throw new TulparException(ErrorCode.RESOURCE_NOT_FOUND, "Organization member not found.");
         }
@@ -122,14 +140,14 @@ public class OrganizationMembershipService implements
     @Override
     @Transactional
     public void recordTripInvoice(UUID organizationId, UUID tripId, long amountMinorUnits, Instant billedAt) {
-        orgRepo.recordTripInvoice(organizationId, tripId, amountMinorUnits, billedAt);
+        invoiceRepo.recordTripInvoice(organizationId, tripId, amountMinorUnits, billedAt);
     }
 
     @Override
     @Transactional(readOnly = true)
     public CursorPage<OrganizationInvoicePeriodSummary> listInvoices(UUID orgId, String cursor, Integer limit) {
         requireOrg(orgId);
-        return orgRepo.listInvoices(orgId, cursor, limit);
+        return invoiceRepo.listInvoices(orgId, cursor, limit);
     }
 
     private void requireOrg(UUID orgId) {

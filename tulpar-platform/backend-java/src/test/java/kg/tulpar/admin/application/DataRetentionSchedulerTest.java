@@ -12,7 +12,6 @@ import java.time.temporal.ChronoUnit;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -46,7 +45,8 @@ class DataRetentionSchedulerTest {
         verify(jdbc, times(4)).sql(anyString());
         verify(spec).param("cutoff", Timestamp.from(now.minus(90, ChronoUnit.DAYS)));
         verify(spec).param("cutoff", Timestamp.from(now.minus(24, ChronoUnit.HOURS)));
+        verify(spec).param("cutoff", Timestamp.from(now.minus(37, ChronoUnit.DAYS)));
         verify(spec).param("now", Timestamp.from(now));
-        verify(spec).param("batchLimit", 5000);
+        verify(spec, times(4)).param("batchLimit", 5000);
     }
 }

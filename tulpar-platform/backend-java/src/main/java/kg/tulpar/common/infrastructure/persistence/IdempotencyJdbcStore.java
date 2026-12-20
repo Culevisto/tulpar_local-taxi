@@ -1,4 +1,4 @@
-package kg.tulpar.trip.infrastructure.persistence;
+package kg.tulpar.common.infrastructure.persistence;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import kg.tulpar.common.domain.ErrorCode;
@@ -17,12 +17,15 @@ import java.util.HexFormat;
 import java.util.Optional;
 import java.util.UUID;
 
+/**
+ * Shared advisory-locked idempotency key store backed by {@code idempotency_keys}.
+ */
 @Repository
-public class IdempotencyJdbcRepository {
+public class IdempotencyJdbcStore {
 
     private static final Duration RETENTION = Duration.ofHours(24);
 
-    public record StoredIdempotencyRecord(
+    public record StoredRecord(
             String requestHash,
             int responseStatus,
             String responseBodyJson
@@ -33,7 +36,7 @@ public class IdempotencyJdbcRepository {
     private final ObjectMapper objectMapper;
     private final TimeProvider timeProvider;
 
-    public IdempotencyJdbcRepository(
+    public IdempotencyJdbcStore(
             JdbcClient jdbcClient,
             ObjectMapper objectMapper,
             TimeProvider timeProvider
@@ -65,20 +68,20 @@ public class IdempotencyJdbcRepository {
             MessageDigest md = MessageDigest.getInstance("SHA-256");
             return HexFormat.of().formatHex(md.digest(input.getBytes(StandardCharsets.UTF_8)));
         } catch (Exception ex) {
-            throw new IllegalStateException("SHA-256 failed", ex);
+            throw new IllegalStateException("SHA-256 unavailable", ex);
         }
     }
 
     @Transactional
-    public Optional<StoredIdempotencyRecord> findExistingForUpdate(UUID userId, UUID key, String expectedHash) {
-        // Serialize concurrent requests sharing (userId, idempotency_key) even before any row exists.
+    public Optional<StoredRecord> findExistingForUpdate(UUID userId, UUID key, String expectedHash) {
+        // Serialize concurrent requests sharing (userId, idempotency_key) even before a row exists.
         jdbcClient.sql("SELECT pg_advisory_xact_lock(hashtext(:userKey), hashtext(:idemKey))")
                 .param("userKey", userId.toString())
                 .param("idemKey", key.toString())
                 .query((rs, rowNum) -> Boolean.TRUE)
                 .single();
 
-        Optional<StoredIdempotencyRecord> existing = jdbcClient.sql("""
+        Optional<StoredRecord> existing = jdbcClient.sql("""
                 SELECT request_hash, response_status, response_body::text AS body
                 FROM idempotency_keys
                 WHERE user_id = :userId AND idempotency_key = :key AND expires_at > :now
@@ -87,7 +90,7 @@ public class IdempotencyJdbcRepository {
                 .param("userId", userId)
                 .param("key", key)
                 .param("now", Timestamp.from(timeProvider.now()))
-                .query((rs, rowNum) -> new StoredIdempotencyRecord(
+                .query((rs, rowNum) -> new StoredRecord(
                         rs.getString("request_hash"),
                         rs.getInt("response_status"),
                         rs.getString("body")
@@ -106,7 +109,6 @@ public class IdempotencyJdbcRepository {
     @Transactional
     public void save(UUID userId, UUID key, String requestHash, int responseStatus, Object responseBody) {
         Instant now = timeProvider.now();
-        String json = toJson(responseBody);
         jdbcClient.sql("""
                 INSERT INTO idempotency_keys (
                     user_id, idempotency_key, request_hash, response_status, response_body, expires_at, created_at
@@ -123,7 +125,7 @@ public class IdempotencyJdbcRepository {
                 .param("key", key)
                 .param("hash", requestHash)
                 .param("status", responseStatus)
-                .param("body", json)
+                .param("body", toJson(responseBody))
                 .param("expiresAt", Timestamp.from(now.plus(RETENTION)))
                 .param("createdAt", Timestamp.from(now))
                 .update();
@@ -133,7 +135,7 @@ public class IdempotencyJdbcRepository {
         try {
             return objectMapper.readValue(json, type);
         } catch (Exception ex) {
-            throw new IllegalStateException("Failed to deserialize idempotency response", ex);
+            throw new IllegalStateException("Failed to deserialize cached idempotency response", ex);
         }
     }
 

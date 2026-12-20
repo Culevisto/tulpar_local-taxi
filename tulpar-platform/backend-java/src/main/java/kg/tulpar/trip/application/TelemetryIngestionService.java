@@ -1,5 +1,7 @@
 package kg.tulpar.trip.application;
 
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import kg.tulpar.common.domain.GeoPoint;
 import kg.tulpar.common.domain.RouteMetrics;
 import kg.tulpar.common.domain.TimeProvider;
@@ -7,17 +9,19 @@ import kg.tulpar.common.domain.enums.TripStatus;
 import kg.tulpar.driver.domain.DriverAvailabilityPort;
 import kg.tulpar.trip.domain.events.TripDomainEvents;
 import kg.tulpar.trip.infrastructure.persistence.TripJdbcRepository;
+import kg.tulpar.trip.infrastructure.persistence.TripTelemetryJdbcRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 
 @Service
 public class TelemetryIngestionService {
@@ -27,21 +31,29 @@ public class TelemetryIngestionService {
     private static final double MAX_SPEED_KMH = 160.0;
     private static final int MIN_JITTER_METERS = 3;
     private static final long BROADCAST_THROTTLE_MS = 1000L;
+    private static final long MAX_PAST_SKEW_SECONDS = 300L;
+    private static final long MAX_FUTURE_SKEW_SECONDS = 30L;
 
     private final DriverAvailabilityPort driverAvailabilityPort;
     private final TripJdbcRepository tripRepo;
+    private final TripTelemetryJdbcRepository telemetryRepo;
     private final ApplicationEventPublisher eventPublisher;
     private final TimeProvider timeProvider;
-    private final ConcurrentHashMap<UUID, Instant> lastBroadcastByTrip = new ConcurrentHashMap<>();
+    private final Cache<UUID, Instant> lastBroadcastByTrip = Caffeine.newBuilder()
+            .expireAfterWrite(Duration.ofMinutes(15))
+            .maximumSize(10_000)
+            .build();
 
     public TelemetryIngestionService(
             DriverAvailabilityPort driverAvailabilityPort,
             TripJdbcRepository tripRepo,
+            TripTelemetryJdbcRepository telemetryRepo,
             ApplicationEventPublisher eventPublisher,
             TimeProvider timeProvider
     ) {
         this.driverAvailabilityPort = driverAvailabilityPort;
         this.tripRepo = tripRepo;
+        this.telemetryRepo = telemetryRepo;
         this.eventPublisher = eventPublisher;
         this.timeProvider = timeProvider;
     }
@@ -69,34 +81,35 @@ public class TelemetryIngestionService {
         }
 
         GeoPoint point = new GeoPoint(lat, lng).requireWithinBishkek();
+
+        // Acquire trips row lock BEFORE updating driver_profiles to keep lock order trips -> driver_profiles.
+        Optional<TripJdbcRepository.TripRow> lockedTripOpt = tripRepo.findActiveTripForDriverForUpdate(driverId);
         driverAvailabilityPort.updateLocation(driverId, point, heading, speedKmh);
 
-        Optional<UUID> activeTripIdOpt = tripRepo.findActiveTripIdForUser(driverId);
-        if (activeTripIdOpt.isEmpty()) {
+        if (lockedTripOpt.isEmpty()) {
             return;
         }
-
-        UUID tripId = activeTripIdOpt.get();
-        TripJdbcRepository.TripRow trip = tripRepo.findTripByIdForUpdate(tripId).orElse(null);
-        if (trip == null || !driverId.equals(trip.driverId()) || trip.status().isTerminal()) {
+        TripJdbcRepository.TripRow trip = lockedTripOpt.get();
+        if (!driverId.equals(trip.driverId()) || trip.status().isTerminal()) {
             return;
         }
 
         Instant now = timeProvider.now();
-        Instant effectiveRecordedAt = recordedAt != null ? recordedAt : now;
+        Instant effectiveRecordedAt = clampRecordedAt(recordedAt, now);
+        UUID tripId = trip.id();
         int coveredMeters = trip.coveredDistanceMeters();
 
         if (trip.status() == TripStatus.IN_PROGRESS) {
-            Optional<GeoPoint> prevOpt = tripRepo.findLastTelemetryPoint(tripId);
+            Optional<GeoPoint> prevOpt = telemetryRepo.findLastTelemetryPoint(tripId);
             int incrementMeters = 0;
             if (prevOpt.isPresent()) {
-                int segment = tripRepo.computeSegmentMeters(prevOpt.get(), point);
+                int segment = telemetryRepo.computeSegmentMeters(prevOpt.get(), point);
                 if (segment >= MIN_JITTER_METERS) {
                     incrementMeters = segment;
                 }
             }
             int capMeters = Math.max(trip.plannedDistanceMeters(), (int) Math.round(trip.plannedDistanceMeters() * 1.5));
-            coveredMeters = tripRepo.appendTelemetryAndAccumulateDistance(
+            coveredMeters = telemetryRepo.appendTelemetryAndAccumulateDistance(
                     tripId, driverId, point, heading, speedKmh, accuracyMeters,
                     effectiveRecordedAt, now, incrementMeters, capMeters
             );
@@ -116,6 +129,7 @@ public class TelemetryIngestionService {
                     tripId,
                     trip.commuterId(),
                     driverId,
+                    trip.status(),
                     point.lat(),
                     point.lng(),
                     heading,
@@ -129,15 +143,30 @@ public class TelemetryIngestionService {
         }
     }
 
-    @EventListener
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void onTripStatusChanged(TripDomainEvents.TripStatusChangedEvent event) {
         if (event.status().isTerminal()) {
-            lastBroadcastByTrip.remove(event.tripId());
+            lastBroadcastByTrip.invalidate(event.tripId());
         }
     }
 
     public void clearThrottle(UUID tripId) {
-        lastBroadcastByTrip.remove(tripId);
+        lastBroadcastByTrip.invalidate(tripId);
+    }
+
+    private Instant clampRecordedAt(Instant recordedAt, Instant now) {
+        if (recordedAt == null) {
+            return now;
+        }
+        Instant minAllowed = now.minusSeconds(MAX_PAST_SKEW_SECONDS);
+        Instant maxAllowed = now.plusSeconds(MAX_FUTURE_SKEW_SECONDS);
+        if (recordedAt.isBefore(minAllowed)) {
+            return minAllowed;
+        }
+        if (recordedAt.isAfter(maxAllowed)) {
+            return now;
+        }
+        return recordedAt;
     }
 
     private boolean shouldBroadcast(UUID tripId, Instant now, boolean force) {
@@ -145,8 +174,8 @@ public class TelemetryIngestionService {
             lastBroadcastByTrip.put(tripId, now);
             return true;
         }
-        Instant previous = lastBroadcastByTrip.get(tripId);
-        if (previous == null || now.toEpochMilli() - previous.toEpochMilli() >= BROADCAST_THROTTLE_MS) {
+        Instant prev = lastBroadcastByTrip.getIfPresent(tripId);
+        if (prev == null || now.toEpochMilli() - prev.toEpochMilli() >= BROADCAST_THROTTLE_MS) {
             lastBroadcastByTrip.put(tripId, now);
             return true;
         }

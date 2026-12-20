@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import os
-from functools import lru_cache
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
 
 from fastapi import FastAPI, HTTPException
 
@@ -18,24 +20,54 @@ from traffic import (
     TrafficService,
 )
 
-app = FastAPI(title="Tulpar Routing & Pricing Engine", version="1.2.0")
+
+@dataclass
+class _EngineRuntime:
+    calculator: PricingCalculator
+    router: OsrmRouter
+    tomtom: TomTomTrafficProvider
 
 
-@lru_cache(maxsize=1)
-def get_calculator() -> PricingCalculator:
+_runtime: _EngineRuntime | None = None
+
+
+def _build_runtime() -> _EngineRuntime:
     osrm_url = os.getenv("OSRM_URL", "")
     tomtom_key = os.getenv("TOMTOM_API_KEY", "")
     pricing_version = os.getenv("PRICING_VERSION", "v1.2.0")
 
     router = OsrmRouter(osrm_url=osrm_url)
+    tomtom = TomTomTrafficProvider(api_key=tomtom_key)
     providers: list[TrafficProvider] = [
-        TomTomTrafficProvider(api_key=tomtom_key),
+        tomtom,
         HistoricalProfileTrafficProvider(enabled=True),
     ]
     traffic_service = TrafficService(providers=providers, fallback=SyntheticTrafficProvider())
-    return PricingCalculator(
+    calculator = PricingCalculator(
         router=router, traffic_service=traffic_service, pricing_version=pricing_version
     )
+    return _EngineRuntime(calculator=calculator, router=router, tomtom=tomtom)
+
+
+def get_calculator() -> PricingCalculator:
+    global _runtime
+    if _runtime is None:
+        _runtime = _build_runtime()
+    return _runtime.calculator
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    get_calculator()
+    yield
+    global _runtime
+    if _runtime is not None:
+        _runtime.router.close()
+        _runtime.tomtom.close()
+        _runtime = None
+
+
+app = FastAPI(title="Tulpar Routing & Pricing Engine", version="1.2.0", lifespan=lifespan)
 
 
 @app.get("/health")

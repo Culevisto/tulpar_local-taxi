@@ -5,6 +5,7 @@ import kg.tulpar.driver.domain.DriverDispatchQueryPort;
 import kg.tulpar.trip.domain.TripModels;
 import kg.tulpar.trip.domain.TripQueryPort;
 import kg.tulpar.trip.infrastructure.persistence.TripJdbcRepository;
+import kg.tulpar.trip.infrastructure.persistence.TripStopJdbcRepository;
 import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,13 +22,16 @@ import java.util.UUID;
 public class TripQueryService implements TripQueryPort {
 
     private final TripJdbcRepository tripRepo;
+    private final TripStopJdbcRepository stopRepo;
     private final DriverDispatchQueryPort driverDispatchPort;
 
     public TripQueryService(
             TripJdbcRepository tripRepo,
+            TripStopJdbcRepository stopRepo,
             DriverDispatchQueryPort driverDispatchPort
     ) {
         this.tripRepo = tripRepo;
+        this.stopRepo = stopRepo;
         this.driverDispatchPort = driverDispatchPort;
     }
 
@@ -47,7 +51,7 @@ public class TripQueryService implements TripQueryPort {
     @Transactional(readOnly = true)
     public Optional<PublicTrackSnapshot> findPublicTrackSnapshot(UUID tripId) {
         return tripRepo.findTripById(tripId).map(t -> {
-            List<TripJdbcRepository.TripStopRow> stops = tripRepo.findStopsByTripId(tripId);
+            List<TripStopJdbcRepository.TripStopRow> stops = stopRepo.findStopsByTripId(tripId);
             DriverDispatchQueryPort.DriverSnapshot driver = t.driverId() == null ? null :
                     driverDispatchPort.getDriverSnapshot(t.driverId()).orElse(null);
             RouteMetrics metrics = new RouteMetrics(t.plannedDistanceMeters(), t.coveredDistanceMeters());

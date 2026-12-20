@@ -46,6 +46,18 @@ public final class TripStateMachine {
         return target;
     }
 
+    public static boolean isParticipantCancellationAllowed(
+            TripStatus currentStatus,
+            int plannedDistanceMeters,
+            int coveredDistanceMeters
+    ) {
+        if (currentStatus == null || !PARTICIPANT_CANCELLABLE_STATES.contains(currentStatus)) {
+            return false;
+        }
+        return currentStatus != TripStatus.IN_PROGRESS
+                || new RouteMetrics(plannedDistanceMeters, coveredDistanceMeters).isCancellationAllowed();
+    }
+
     public static void assertParticipantCanCancel(
             TripStatus currentStatus,
             int plannedDistanceMeters,
@@ -57,14 +69,12 @@ public final class TripStateMachine {
                     "Trip in status " + currentStatus + " cannot be cancelled."
             );
         }
-        if (currentStatus == TripStatus.IN_PROGRESS) {
-            RouteMetrics metrics = new RouteMetrics(plannedDistanceMeters, coveredDistanceMeters);
-            if (!metrics.isCancellationAllowed()) {
-                throw new TulparException(
-                        ErrorCode.TRIP_CANCELLATION_THRESHOLD_EXCEEDED,
-                        "Cancellation is disabled once 50% or more of the planned route is covered."
-                );
-            }
+        if (currentStatus == TripStatus.IN_PROGRESS
+                && !new RouteMetrics(plannedDistanceMeters, coveredDistanceMeters).isCancellationAllowed()) {
+            throw new TulparException(
+                    ErrorCode.TRIP_CANCELLATION_THRESHOLD_EXCEEDED,
+                    "Cancellation is disabled once 50% or more of the planned route is covered."
+            );
         }
     }
 

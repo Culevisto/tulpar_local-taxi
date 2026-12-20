@@ -2,7 +2,10 @@ package kg.tulpar.analytics;
 
 import kg.tulpar.admin.api.AdminAnalyticsController;
 import kg.tulpar.admin.api.AdminGovernanceController;
-import kg.tulpar.admin.application.AdminGovernanceService;
+import kg.tulpar.admin.application.AuditLogQueryService;
+import kg.tulpar.admin.application.StaffManagementService;
+import kg.tulpar.admin.application.SystemSettingsService;
+import kg.tulpar.admin.application.UserModerationService;
 import kg.tulpar.admin.domain.SystemSettingsPort;
 import kg.tulpar.analytics.application.AnalyticsExportWriter;
 import kg.tulpar.analytics.domain.AnalyticsQueryPort;
@@ -23,11 +26,14 @@ import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.scheduling.concurrent.ConcurrentTaskExecutor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.web.servlet.config.annotation.AsyncSupportConfigurer;
+import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
@@ -87,6 +93,16 @@ class AnalyticsExportAndRbacTest {
                 }
             };
         }
+
+        @Bean
+        WebMvcConfigurer syncAsyncConfigurer() {
+            return new WebMvcConfigurer() {
+                @Override
+                public void configureAsyncSupport(AsyncSupportConfigurer configurer) {
+                    configurer.setTaskExecutor(new ConcurrentTaskExecutor(Runnable::run));
+                }
+            };
+        }
     }
 
     @Autowired
@@ -99,7 +115,16 @@ class AnalyticsExportAndRbacTest {
     private AnalyticsQueryPort analyticsPort;
 
     @MockitoBean
-    private AdminGovernanceService governanceService;
+    private UserModerationService userModerationService;
+
+    @MockitoBean
+    private AuditLogQueryService auditLogQueryService;
+
+    @MockitoBean
+    private SystemSettingsService systemSettingsService;
+
+    @MockitoBean
+    private StaffManagementService staffManagementService;
 
     @Test
     void writesValidCsvAndBinaryParquetFilesWithZeroPii() {
@@ -144,7 +169,7 @@ class AnalyticsExportAndRbacTest {
                 .andExpect(status().isForbidden());
 
         // ADMIN succeeds on /admin/settings
-        when(governanceService.getSettings()).thenReturn(
+        when(systemSettingsService.getSettings()).thenReturn(
                 new SystemSettingsPort.SettingsView(3.0, 20, 300, List.of("700")));
         mockMvc.perform(get("/api/v1/admin/settings")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminJwt))

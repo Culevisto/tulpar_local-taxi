@@ -10,10 +10,12 @@ import kg.tulpar.common.domain.enums.TripStatus;
 import kg.tulpar.driver.domain.DriverAvailabilityPort;
 import kg.tulpar.trip.domain.events.TripDomainEvents;
 import kg.tulpar.trip.infrastructure.persistence.TripJdbcRepository;
+import kg.tulpar.trip.infrastructure.persistence.TripTelemetryJdbcRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
@@ -30,6 +32,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyDouble;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -45,6 +48,8 @@ class TelemetryIngestionServiceTest {
     private DriverAvailabilityPort driverAvailabilityPort;
     @Mock
     private TripJdbcRepository tripRepo;
+    @Mock
+    private TripTelemetryJdbcRepository telemetryRepo;
     @Mock
     private ApplicationEventPublisher eventPublisher;
 
@@ -63,7 +68,8 @@ class TelemetryIngestionServiceTest {
                 return Clock.fixed(currentClock.get(), ZoneOffset.UTC);
             }
         };
-        telemetryService = new TelemetryIngestionService(driverAvailabilityPort, tripRepo, eventPublisher, timeProvider);
+        telemetryService = new TelemetryIngestionService(
+                driverAvailabilityPort, tripRepo, telemetryRepo, eventPublisher, timeProvider);
     }
 
     @Test
@@ -83,21 +89,24 @@ class TelemetryIngestionServiceTest {
         verify(driverAvailabilityPort, never()).updateLocation(any(), any(), any(), any());
 
         // 3. Valid point on IN_PROGRESS trip (planned = 1000m, covered = 450m) with 2m jitter -> inc = 0, broadcast #1
+        // Also verifies lock ordering: findActiveTripForDriverForUpdate precedes driverAvailabilityPort.updateLocation
         var trip450 = tripRow(tripId, commuterId, driverId, 1000, 450);
-        when(tripRepo.findActiveTripIdForUser(driverId)).thenReturn(Optional.of(tripId));
-        when(tripRepo.findTripByIdForUpdate(tripId)).thenReturn(Optional.of(trip450));
-        when(tripRepo.findLastTelemetryPoint(tripId)).thenReturn(Optional.of(new GeoPoint(42.84500, 74.61400)));
-        when(tripRepo.computeSegmentMeters(any(), any())).thenReturn(2);
-        when(tripRepo.appendTelemetryAndAccumulateDistance(
+        when(tripRepo.findActiveTripForDriverForUpdate(driverId)).thenReturn(Optional.of(trip450));
+        when(telemetryRepo.findLastTelemetryPoint(tripId)).thenReturn(Optional.of(new GeoPoint(42.84500, 74.61400)));
+        when(telemetryRepo.computeSegmentMeters(any(), any())).thenReturn(2);
+        when(telemetryRepo.appendTelemetryAndAccumulateDistance(
                 eq(tripId), eq(driverId), any(), anyDouble(), anyDouble(), anyDouble(), any(), any(), eq(0), eq(1500)))
                 .thenReturn(450);
 
         telemetryService.ingestTelemetry(driverId, 42.84501, 74.61401, 90.0, 10.0, 5.0, currentClock.get());
+        InOrder order = inOrder(tripRepo, driverAvailabilityPort);
+        order.verify(tripRepo).findActiveTripForDriverForUpdate(driverId);
+        order.verify(driverAvailabilityPort).updateLocation(eq(driverId), any(), any(), any());
 
         // 4. 200ms later (within 1s throttle) 20m movement STILL < 50% -> throttled (no extra broadcast)
         currentClock.set(currentClock.get().plusMillis(200));
-        when(tripRepo.computeSegmentMeters(any(), any())).thenReturn(20);
-        when(tripRepo.appendTelemetryAndAccumulateDistance(
+        when(telemetryRepo.computeSegmentMeters(any(), any())).thenReturn(20);
+        when(telemetryRepo.appendTelemetryAndAccumulateDistance(
                 eq(tripId), eq(driverId), any(), anyDouble(), anyDouble(), anyDouble(), any(), any(), eq(20), eq(1500)))
                 .thenReturn(470);
         telemetryService.ingestTelemetry(driverId, 42.84520, 74.61401, 90.0, 35.0, 5.0, currentClock.get());
@@ -107,9 +116,9 @@ class TelemetryIngestionServiceTest {
         // 5. 200ms later (still < 1s) jumps across 50% threshold (470 + 50 = 520 >= 500) -> immediately broadcasts cancellationAllowed=false!
         currentClock.set(currentClock.get().plusMillis(200));
         var trip470 = tripRow(tripId, commuterId, driverId, 1000, 470);
-        when(tripRepo.findTripByIdForUpdate(tripId)).thenReturn(Optional.of(trip470));
-        when(tripRepo.computeSegmentMeters(any(), any())).thenReturn(50);
-        when(tripRepo.appendTelemetryAndAccumulateDistance(
+        when(tripRepo.findActiveTripForDriverForUpdate(driverId)).thenReturn(Optional.of(trip470));
+        when(telemetryRepo.computeSegmentMeters(any(), any())).thenReturn(50);
+        when(telemetryRepo.appendTelemetryAndAccumulateDistance(
                 eq(tripId), eq(driverId), any(), anyDouble(), anyDouble(), anyDouble(), any(), any(), eq(50), eq(1500)))
                 .thenReturn(520);
 

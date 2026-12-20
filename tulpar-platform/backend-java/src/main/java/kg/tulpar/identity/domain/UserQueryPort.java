@@ -29,8 +29,4 @@ public interface UserQueryPort {
     Optional<UserSnapshot> findById(UUID userId);
 
     Optional<UserSnapshot> findByPhone(String e164Phone);
-
-    void updateStatus(UUID userId, AccountStatus status);
-
-    void addRating(UUID userId, int score);
 }

@@ -23,6 +23,13 @@ import java.util.Set;
 public class JwtBearerAuthenticationFilter extends OncePerRequestFilter {
 
     private static final String BEARER_PREFIX = "Bearer ";
+    private static final Set<String> SKIP_BEARER_EXACT_PATHS = Set.of(
+            "/api/v1/auth/otp/request",
+            "/api/v1/auth/otp/verify",
+            "/api/v1/auth/refresh",
+            "/api/v1/admin/auth/login",
+            "/api/v1/admin/auth/refresh"
+    );
 
     private final Set<String> acceptedAudiences;
     private final JwtTokenService jwtTokenService;
@@ -48,6 +55,15 @@ public class JwtBearerAuthenticationFilter extends OncePerRequestFilter {
         this.jwtTokenService = jwtTokenService;
         this.statusValidators = statusValidators;
         this.errorWriter = errorWriter;
+    }
+
+    @Override
+    protected boolean shouldNotFilter(HttpServletRequest request) {
+        String path = request.getServletPath();
+        if (path == null || path.isEmpty()) {
+            path = request.getRequestURI();
+        }
+        return SKIP_BEARER_EXACT_PATHS.contains(path) || path.startsWith("/api/v1/trips/track/");
     }
 
     @Override

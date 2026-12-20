@@ -6,6 +6,8 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
@@ -49,6 +51,9 @@ public class AnalyticsJdbcRepository {
     ) {
     }
 
+    private static final int MAX_TRIPS_EXPORT_ROWS = 50_000;
+    private static final int MAX_TELEMETRY_EXPORT_ROWS = 200_000;
+
     private final JdbcClient jdbcClient;
 
     public AnalyticsJdbcRepository(JdbcClient jdbcClient) {
@@ -58,8 +63,12 @@ public class AnalyticsJdbcRepository {
     @Transactional(readOnly = true)
     public AnalyticsQueryPort.SummaryView summarize(Instant from, Instant to) {
         long activeOnline = jdbcClient.sql("""
-                SELECT COUNT(*) FROM driver_profiles
-                WHERE is_online = TRUE AND verification_status = 'VERIFIED'
+                SELECT COUNT(*)
+                FROM driver_profiles dp
+                JOIN users u ON u.id = dp.user_id
+                WHERE u.status = 'ACTIVE'
+                  AND dp.is_online = TRUE
+                  AND dp.verification_status = 'VERIFIED'
                 """)
                 .query(Long.class)
                 .single();
@@ -106,7 +115,7 @@ public class AnalyticsJdbcRepository {
         String truncUnit = granularity == AnalyticsQueryPort.Granularity.HOUR ? "hour" : "day";
         String sql = """
                 SELECT
-                    date_trunc('%s', created_at) AS bucket,
+                    date_trunc('%s', created_at AT TIME ZONE 'Asia/Bishkek') AT TIME ZONE 'Asia/Bishkek' AS bucket,
                     COUNT(*) FILTER (WHERE status = 'COMPLETED')::BIGINT AS completed_cnt,
                     COUNT(*) FILTER (WHERE status = 'CANCELLED')::BIGINT AS cancelled_cnt,
                     COALESCE(SUM(CASE WHEN status = 'COMPLETED' THEN locked_fare_minor ELSE 0 END), 0)::BIGINT AS rev_minor,
@@ -145,30 +154,38 @@ public class AnalyticsJdbcRepository {
                 FROM v_ml_eta_training_features
                 WHERE created_at >= :fromTs AND created_at <= :toTs
                 ORDER BY created_at ASC
+                LIMIT :limit
                 """)
                 .param("fromTs", Timestamp.from(from))
                 .param("toTs", Timestamp.from(to))
-                .query((rs, rowNum) -> new TripAnalyticsExportRow(
-                        rs.getObject("trip_id", UUID.class),
-                        rs.getString("order_type"),
-                        rs.getString("car_class"),
-                        rs.getInt("stops_count"),
-                        rs.getDouble("pickup_lat"),
-                        rs.getDouble("pickup_lng"),
-                        rs.getDouble("dropoff_lat"),
-                        rs.getDouble("dropoff_lng"),
-                        rs.getInt("planned_distance_meters"),
-                        rs.getInt("covered_distance_meters"),
-                        rs.getInt("planned_eta_seconds"),
-                        rs.getInt("actual_duration_seconds"),
-                        rs.getDouble("congestion_ratio"),
-                        rs.getString("congestion_level"),
-                        rs.getString("traffic_source"),
-                        rs.getInt("hour_of_day_bishkek"),
-                        rs.getInt("day_of_week_bishkek"),
-                        rs.getTimestamp("created_at").toInstant(),
-                        rs.getTimestamp("completed_at").toInstant()
-                ))
+                .param("limit", MAX_TRIPS_EXPORT_ROWS)
+                .query((rs, rowNum) -> {
+                    Double pLat = rs.getObject("pickup_lat", Double.class);
+                    Double pLng = rs.getObject("pickup_lng", Double.class);
+                    Double dLat = rs.getObject("dropoff_lat", Double.class);
+                    Double dLng = rs.getObject("dropoff_lng", Double.class);
+                    return new TripAnalyticsExportRow(
+                            rs.getObject("trip_id", UUID.class),
+                            rs.getString("order_type"),
+                            rs.getString("car_class"),
+                            rs.getInt("stops_count"),
+                            pLat != null ? pLat : 0.0,
+                            pLng != null ? pLng : 0.0,
+                            dLat != null ? dLat : 0.0,
+                            dLng != null ? dLng : 0.0,
+                            rs.getInt("planned_distance_meters"),
+                            rs.getInt("covered_distance_meters"),
+                            rs.getInt("planned_eta_seconds"),
+                            rs.getInt("actual_duration_seconds"),
+                            rs.getDouble("congestion_ratio"),
+                            rs.getString("congestion_level"),
+                            rs.getString("traffic_source"),
+                            rs.getInt("hour_of_day_bishkek"),
+                            rs.getInt("day_of_week_bishkek"),
+                            rs.getTimestamp("created_at").toInstant(),
+                            rs.getTimestamp("completed_at").toInstant()
+                    );
+                })
                 .list();
     }
 
@@ -182,19 +199,26 @@ public class AnalyticsJdbcRepository {
                 FROM trip_telemetry_points
                 WHERE recorded_at >= :fromTs AND recorded_at <= :toTs
                 ORDER BY recorded_at ASC, id ASC
+                LIMIT :limit
                 """)
                 .param("fromTs", Timestamp.from(from))
                 .param("toTs", Timestamp.from(to))
+                .param("limit", MAX_TELEMETRY_EXPORT_ROWS)
                 .query((rs, rowNum) -> new TelemetryExportRow(
                         rs.getLong("id"),
                         rs.getObject("trip_id", UUID.class),
                         rs.getDouble("lat"),
                         rs.getDouble("lng"),
-                        (Double) rs.getObject("heading", Double.class),
-                        (Double) rs.getObject("speed_kmh", Double.class),
-                        (Double) rs.getObject("accuracy_m", Double.class),
+                        nullableDouble(rs, "heading"),
+                        nullableDouble(rs, "speed_kmh"),
+                        nullableDouble(rs, "accuracy_m"),
                         rs.getTimestamp("recorded_at").toInstant()
                 ))
                 .list();
+    }
+
+    private static Double nullableDouble(ResultSet rs, String column) throws SQLException {
+        Object value = rs.getObject(column);
+        return value instanceof Number n ? n.doubleValue() : null;
     }
 }

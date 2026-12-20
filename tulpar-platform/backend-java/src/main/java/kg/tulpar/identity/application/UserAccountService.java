@@ -9,6 +9,7 @@ import kg.tulpar.common.domain.enums.AccountStatus;
 import kg.tulpar.common.domain.enums.Platform;
 import kg.tulpar.common.domain.enums.UserRole;
 import kg.tulpar.identity.domain.AuthTokenRevocationPort;
+import kg.tulpar.identity.domain.UserModerationPort;
 import kg.tulpar.identity.domain.UserOrganizationLookupPort;
 import kg.tulpar.identity.domain.UserQueryPort;
 import kg.tulpar.identity.infrastructure.persistence.DevicePushTokenEntity;
@@ -27,7 +28,11 @@ import java.util.Optional;
 import java.util.UUID;
 
 @Service
-public class UserAccountService implements UserQueryPort, AuthTokenRevocationPort, SubjectStatusValidator {
+public class UserAccountService implements
+        UserQueryPort,
+        UserModerationPort,
+        AuthTokenRevocationPort,
+        SubjectStatusValidator {
 
     private final UserJpaRepository userRepo;
     private final DevicePushTokenJpaRepository pushTokenRepo;
@@ -99,10 +104,10 @@ public class UserAccountService implements UserQueryPort, AuthTokenRevocationPor
     @Override
     @Transactional
     public void addRating(UUID userId, int score) {
-        UserEntity user = userRepo.findById(userId)
-                .orElseThrow(() -> new TulparException(ErrorCode.RESOURCE_NOT_FOUND, "User not found."));
-        user.addRating(score, timeProvider.now());
-        userRepo.save(user);
+        int updated = userRepo.incrementRatingAtomically(userId, score, timeProvider.now());
+        if (updated == 0) {
+            throw new TulparException(ErrorCode.RESOURCE_NOT_FOUND, "User not found.");
+        }
     }
 
     @Override
@@ -139,14 +144,15 @@ public class UserAccountService implements UserQueryPort, AuthTokenRevocationPor
             String pushToken,
             String appVersion
     ) {
-        Instant now = timeProvider.now();
-        DevicePushTokenEntity entity = pushTokenRepo.findByUserIdAndDeviceId(userId, deviceId)
-                .map(existing -> {
-                    existing.updateToken(platform, pushToken, appVersion, now);
-                    return existing;
-                })
-                .orElseGet(() -> new DevicePushTokenEntity(userId, deviceId, platform, pushToken, appVersion, now));
-        pushTokenRepo.save(entity);
+        pushTokenRepo.upsertPushToken(
+                UUID.randomUUID(),
+                userId,
+                deviceId,
+                platform.name(),
+                pushToken,
+                appVersion,
+                timeProvider.now()
+        );
     }
 
     @Transactional

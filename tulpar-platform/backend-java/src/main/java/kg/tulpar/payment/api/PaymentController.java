@@ -3,7 +3,9 @@ package kg.tulpar.payment.api;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import kg.tulpar.identity.infrastructure.security.AuthenticatedPrincipal;
-import kg.tulpar.payment.application.PaymentService;
+import kg.tulpar.payment.application.CashPaymentService;
+import kg.tulpar.payment.application.QrPaymentService;
+import kg.tulpar.payment.domain.PaymentModels;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -22,40 +24,42 @@ public class PaymentController {
     public record MockConfirmRequest(@NotBlank String outcome) {
     }
 
-    private final PaymentService paymentService;
+    private final QrPaymentService qrPaymentService;
+    private final CashPaymentService cashPaymentService;
 
-    public PaymentController(PaymentService paymentService) {
-        this.paymentService = paymentService;
+    public PaymentController(QrPaymentService qrPaymentService, CashPaymentService cashPaymentService) {
+        this.qrPaymentService = qrPaymentService;
+        this.cashPaymentService = cashPaymentService;
     }
 
     @PostMapping("/trips/{tripId}/payment/qr-intent")
     @PreAuthorize("hasRole('COMMUTER')")
-    public PaymentService.QrIntentResponse createQrIntent(
+    public PaymentModels.QrIntentResponse createQrIntent(
             @AuthenticationPrincipal AuthenticatedPrincipal principal,
             @PathVariable UUID tripId,
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey
     ) {
-        return paymentService.createQrIntent(tripId, principal.subjectId(), idempotencyKey);
+        return qrPaymentService.createQrIntent(tripId, principal.subjectId(), idempotencyKey);
     }
 
     @PostMapping("/payments/{paymentId}/mock-confirm")
     @PreAuthorize("hasRole('COMMUTER')")
-    public PaymentService.MockConfirmResponse confirmMockQr(
+    public PaymentModels.MockConfirmResponse confirmMockQr(
             @AuthenticationPrincipal AuthenticatedPrincipal principal,
             @PathVariable UUID paymentId,
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @Valid @RequestBody MockConfirmRequest request
     ) {
-        return paymentService.confirmMockQr(paymentId, principal.subjectId(), request.outcome(), idempotencyKey);
+        return qrPaymentService.confirmMockQr(paymentId, principal.subjectId(), request.outcome(), idempotencyKey);
     }
 
     @PostMapping("/trips/{tripId}/payment/confirm-cash")
     @PreAuthorize("hasRole('DRIVER')")
-    public PaymentService.CashConfirmResponse confirmCash(
+    public PaymentModels.CashConfirmResponse confirmCash(
             @AuthenticationPrincipal AuthenticatedPrincipal principal,
             @PathVariable UUID tripId,
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey
     ) {
-        return paymentService.confirmCash(tripId, principal.subjectId(), idempotencyKey);
+        return cashPaymentService.confirmCash(tripId, principal.subjectId(), idempotencyKey);
     }
 }

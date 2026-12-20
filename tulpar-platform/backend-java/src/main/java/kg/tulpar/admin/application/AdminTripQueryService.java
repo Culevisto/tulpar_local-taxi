@@ -1,8 +1,9 @@
 package kg.tulpar.admin.application;
 
 import kg.tulpar.trip.domain.TripAdminPort;
-import kg.tulpar.trip.domain.TripDefaultPortsConfig;
 import kg.tulpar.trip.domain.TripModels;
+import kg.tulpar.trip.domain.TripPaymentSnapshotPort;
+import kg.tulpar.trip.domain.TripRatingSnapshotPort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -18,20 +19,20 @@ public class AdminTripQueryService {
     public record TripAdminDetail(
             TripModels.TripView trip,
             List<TripAdminPort.TripEventView> events,
-            TripDefaultPortsConfig.PaymentAdminSnapshot payment,
-            List<TripDefaultPortsConfig.RatingSummarySnapshot> ratings,
-            List<TripDefaultPortsConfig.ComplaintSummarySnapshot> complaints
+            TripPaymentSnapshotPort.PaymentAdminSnapshot payment,
+            List<TripRatingSnapshotPort.RatingSummarySnapshot> ratings,
+            List<TripRatingSnapshotPort.ComplaintSummarySnapshot> complaints
     ) {
     }
 
     private final TripAdminPort tripAdminPort;
-    private final TripDefaultPortsConfig.TripPaymentSnapshotPort paymentSnapshotPort;
-    private final TripDefaultPortsConfig.TripRatingSnapshotPort ratingSnapshotPort;
+    private final TripPaymentSnapshotPort paymentSnapshotPort;
+    private final TripRatingSnapshotPort ratingSnapshotPort;
 
     public AdminTripQueryService(
             TripAdminPort tripAdminPort,
-            TripDefaultPortsConfig.TripPaymentSnapshotPort paymentSnapshotPort,
-            TripDefaultPortsConfig.TripRatingSnapshotPort ratingSnapshotPort
+            TripPaymentSnapshotPort paymentSnapshotPort,
+            TripRatingSnapshotPort ratingSnapshotPort
     ) {
         this.tripAdminPort = tripAdminPort;
         this.paymentSnapshotPort = paymentSnapshotPort;

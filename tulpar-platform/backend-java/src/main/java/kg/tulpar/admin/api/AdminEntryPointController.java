@@ -4,9 +4,9 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
-import kg.tulpar.admin.domain.AuditContext;
-import kg.tulpar.admin.domain.AuditedAction;
+import kg.tulpar.admin.application.AdminEntryPointService;
 import kg.tulpar.common.api.CursorPage;
+import kg.tulpar.geo.domain.EntryPointAdminPort;
 import kg.tulpar.geo.domain.EntryPointQueryPort;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -40,10 +40,10 @@ public class AdminEntryPointController {
     ) {
     }
 
-    private final EntryPointQueryPort entryPointPort;
+    private final AdminEntryPointService entryPointService;
 
-    public AdminEntryPointController(EntryPointQueryPort entryPointPort) {
-        this.entryPointPort = entryPointPort;
+    public AdminEntryPointController(AdminEntryPointService entryPointService) {
+        this.entryPointService = entryPointService;
     }
 
     @GetMapping
@@ -52,47 +52,39 @@ public class AdminEntryPointController {
             @RequestParam(required = false) String cursor,
             @RequestParam(required = false) Integer limit
     ) {
-        return entryPointPort.listAdminEntryPoints(search, cursor, limit);
+        return entryPointService.listAdminEntryPoints(search, cursor, limit);
     }
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    @AuditedAction(action = "CREATE_ENTRY_POINT", targetType = "ENTRY_POINT")
     public EntryPointQueryPort.EntryPointSnapshot create(@Valid @RequestBody EntryPointRequest request) {
-        EntryPointQueryPort.EntryPointSnapshot created = entryPointPort.createEntryPoint(
-                new EntryPointQueryPort.EntryPointUpsertCommand(
+        return entryPointService.createEntryPoint(
+                new EntryPointAdminPort.EntryPointUpsertCommand(
                         request.nameEn(), request.nameKy(), request.address(),
                         request.lat(), request.lng(), request.barrierCode(),
                         request.driverInstructionsEn(), request.driverInstructionsKy()
                 )
         );
-        AuditContext.set(created.id(), "Created EntryPoint " + created.nameEn(), null);
-        return created;
     }
 
     @PatchMapping("/{id}")
-    @AuditedAction(action = "UPDATE_ENTRY_POINT", targetType = "ENTRY_POINT")
     public EntryPointQueryPort.EntryPointSnapshot update(
             @PathVariable UUID id,
             @Valid @RequestBody EntryPointRequest request
     ) {
-        EntryPointQueryPort.EntryPointSnapshot updated = entryPointPort.updateEntryPoint(
+        return entryPointService.updateEntryPoint(
                 id,
-                new EntryPointQueryPort.EntryPointUpsertCommand(
+                new EntryPointAdminPort.EntryPointUpsertCommand(
                         request.nameEn(), request.nameKy(), request.address(),
                         request.lat(), request.lng(), request.barrierCode(),
                         request.driverInstructionsEn(), request.driverInstructionsKy()
                 )
         );
-        AuditContext.set(id, "Updated EntryPoint " + updated.nameEn(), null);
-        return updated;
     }
 
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    @AuditedAction(action = "DELETE_ENTRY_POINT", targetType = "ENTRY_POINT")
     public void delete(@PathVariable UUID id) {
-        entryPointPort.softDeleteEntryPoint(id);
-        AuditContext.set(id, "Soft-deleted EntryPoint", null);
+        entryPointService.softDeleteEntryPoint(id);
     }
 }

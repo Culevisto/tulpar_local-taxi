@@ -11,11 +11,15 @@ import com.nimbusds.jose.crypto.RSASSASigner;
 import com.nimbusds.jose.crypto.RSASSAVerifier;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
+import jakarta.annotation.PostConstruct;
 import kg.tulpar.common.domain.ErrorCode;
 import kg.tulpar.common.domain.TimeProvider;
 import kg.tulpar.common.domain.TulparException;
 import kg.tulpar.common.domain.enums.UserRole;
 import kg.tulpar.common.infrastructure.TulparProperties;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.stereotype.Service;
 
 import java.nio.charset.StandardCharsets;
@@ -36,18 +40,29 @@ import java.util.UUID;
 @Service
 public class JwtTokenService {
 
+    public static final String DEV_FALLBACK_JWT_SECRET =
+            "dev-only-tulpar-hmac-sha256-secret-key-min-32-chars-2026";
     public static final String AUDIENCE_CLIENT = "tulpar-client";
     public static final String AUDIENCE_CRM = "tulpar-crm";
     private static final String CLAIM_ROLE = "role";
 
     private final TimeProvider timeProvider;
+    private final TulparProperties properties;
+    private final Environment environment;
     private final long accessTokenTtlSeconds;
     private final JWSAlgorithm algorithm;
     private final JWSSigner signer;
     private final JWSVerifier verifier;
 
     public JwtTokenService(TulparProperties properties, TimeProvider timeProvider) {
+        this(properties, timeProvider, null);
+    }
+
+    @Autowired
+    public JwtTokenService(TulparProperties properties, TimeProvider timeProvider, Environment environment) {
         this.timeProvider = timeProvider;
+        this.properties = properties;
+        this.environment = environment;
         this.accessTokenTtlSeconds = properties.security().accessTokenTtlSeconds() > 0
                 ? properties.security().accessTokenTtlSeconds()
                 : 900L;
@@ -72,6 +87,18 @@ public class JwtTokenService {
                 this.verifier = new MACVerifier(secretBytes);
             } catch (JOSEException ex) {
                 throw new IllegalStateException("Failed to initialize HMAC JWT signer", ex);
+            }
+        }
+    }
+
+    @PostConstruct
+    void rejectDevSecretsInProduction() {
+        if (environment != null && environment.acceptsProfiles(Profiles.of("prod")) && algorithm == JWSAlgorithm.HS256) {
+            String secret = properties.security().jwtSecret();
+            if (secret == null || secret.isBlank() || secret.length() < 32 || DEV_FALLBACK_JWT_SECRET.equals(secret)) {
+                throw new IllegalStateException(
+                        "TULPAR_JWT_SECRET (>=32 chars) or RSA PEM keys must be configured in prod."
+                );
             }
         }
     }
@@ -123,8 +150,13 @@ public class JwtTokenService {
             if (matchedAudience == null) {
                 throw new TulparException(ErrorCode.FORBIDDEN, "JWT audience not valid for this endpoint.");
             }
-            UUID subjectId = UUID.fromString(claims.getSubject());
-            UserRole role = UserRole.valueOf(claims.getStringClaim(CLAIM_ROLE));
+            String rawSubject = claims.getSubject();
+            String rawRole = claims.getStringClaim(CLAIM_ROLE);
+            if (rawSubject == null || rawRole == null) {
+                throw unauthorized("Malformed or invalid JWT token.");
+            }
+            UUID subjectId = UUID.fromString(rawSubject);
+            UserRole role = UserRole.valueOf(rawRole);
             return new AuthenticatedPrincipal(subjectId, role, matchedAudience);
         } catch (TulparException ex) {
             throw ex;

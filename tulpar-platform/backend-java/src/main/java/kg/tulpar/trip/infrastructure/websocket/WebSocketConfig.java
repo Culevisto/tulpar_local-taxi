@@ -65,7 +65,8 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
             origins.addAll(properties.security().crmCorsOrigins());
         }
         if (origins.isEmpty()) {
-            origins.add("*");
+            registry.addEndpoint("/ws");
+            return;
         }
         registry.addEndpoint("/ws")
                 .setAllowedOriginPatterns(origins.toArray(String[]::new));

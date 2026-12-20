@@ -29,7 +29,7 @@ public class AuthController {
             @Valid @RequestBody AuthDtos.OtpRequest request,
             HttpServletRequest httpRequest
     ) {
-        String clientIp = extractClientIp(httpRequest);
+        String clientIp = httpRequest.getRemoteAddr();
         AuthService.OtpRequestResult res = authService.requestOtp(
                 request.phone(), request.intendedRole(), clientIp);
         return new AuthDtos.OtpRequestResponse(
@@ -80,13 +80,5 @@ public class AuthController {
         String refreshToken = request != null ? request.refreshToken() : null;
         String deviceId = request != null ? request.deviceId() : null;
         authService.logoutClient(principal.subjectId(), refreshToken, deviceId);
-    }
-
-    private String extractClientIp(HttpServletRequest req) {
-        String forwarded = req.getHeader("X-Forwarded-For");
-        if (forwarded != null && !forwarded.isBlank()) {
-            return forwarded.split(",")[0].trim();
-        }
-        return req.getRemoteAddr();
     }
 }

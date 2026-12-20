@@ -10,5 +10,7 @@ public interface DriverAvailabilityPort {
 
     boolean isOnlineVerified(UUID driverId);
 
+    boolean isVerifiedActive(UUID driverId);
+
     void forceOffline(UUID driverId);
 }

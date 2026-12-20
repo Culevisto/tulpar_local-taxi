@@ -2,7 +2,6 @@ package kg.tulpar.organization.infrastructure.persistence;
 
 import kg.tulpar.common.api.CursorCodec;
 import kg.tulpar.common.api.CursorPage;
-import kg.tulpar.common.api.PageInfo;
 import kg.tulpar.common.domain.TimeProvider;
 import kg.tulpar.organization.domain.OrganizationAdminPort;
 import kg.tulpar.organization.domain.OrganizationQueryPort;
@@ -12,7 +11,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.sql.Timestamp;
 import java.time.Instant;
-import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -26,43 +24,6 @@ public class OrganizationJdbcRepository {
     public OrganizationJdbcRepository(JdbcClient jdbcClient, TimeProvider timeProvider) {
         this.jdbcClient = jdbcClient;
         this.timeProvider = timeProvider;
-    }
-
-    @Transactional(readOnly = true)
-    public Optional<OrganizationQueryPort.OrganizationSnapshot> findActiveForUser(UUID userId) {
-        return jdbcClient.sql("""
-                SELECT o.id, o.name, o.active
-                FROM organizations o
-                JOIN organization_members m ON m.organization_id = o.id
-                WHERE m.user_id = :userId AND o.active = TRUE
-                LIMIT 1
-                """)
-                .param("userId", userId)
-                .query((rs, rowNum) -> new OrganizationQueryPort.OrganizationSnapshot(
-                        rs.getObject("id", UUID.class),
-                        rs.getString("name"),
-                        rs.getBoolean("active")
-                ))
-                .optional();
-    }
-
-    @Transactional(readOnly = true)
-    public boolean isActiveMember(UUID userId, UUID organizationId) {
-        Integer found = jdbcClient.sql("""
-                SELECT 1
-                FROM organization_members m
-                JOIN organizations o ON o.id = m.organization_id
-                WHERE m.user_id = :userId
-                  AND m.organization_id = :orgId
-                  AND o.active = TRUE
-                LIMIT 1
-                """)
-                .param("userId", userId)
-                .param("orgId", organizationId)
-                .query(Integer.class)
-                .optional()
-                .orElse(null);
-        return found != null;
     }
 
     @Transactional(readOnly = true)
@@ -128,12 +89,7 @@ public class OrganizationJdbcRepository {
                 ))
                 .list();
 
-        boolean hasNext = rows.size() > normalizedLimit;
-        List<OrganizationAdminPort.OrganizationDetail> page = hasNext ? rows.subList(0, normalizedLimit) : rows;
-        String nextCursor = hasNext && !page.isEmpty()
-                ? CursorCodec.encode(new CursorCodec.CursorToken(page.getLast().createdAt(), page.getLast().id()))
-                : null;
-        return new CursorPage<>(page, new PageInfo(nextCursor, hasNext, normalizedLimit));
+        return CursorPage.of(rows, normalizedLimit, r -> new CursorCodec.CursorToken(r.createdAt(), r.id()));
     }
 
     @Transactional
@@ -172,106 +128,5 @@ public class OrganizationJdbcRepository {
                 .param("now", Timestamp.from(timeProvider.now()))
                 .param("id", orgId)
                 .update();
-    }
-
-    @Transactional(readOnly = true)
-    public List<OrganizationAdminPort.OrganizationMemberView> listMembers(UUID orgId) {
-        return jdbcClient.sql("""
-                SELECT u.id, u.phone, u.first_name, u.last_name, m.added_at
-                FROM organization_members m
-                JOIN users u ON u.id = m.user_id
-                WHERE m.organization_id = :orgId
-                ORDER BY m.added_at DESC
-                """)
-                .param("orgId", orgId)
-                .query((rs, rowNum) -> new OrganizationAdminPort.OrganizationMemberView(
-                        rs.getObject("id", UUID.class),
-                        rs.getString("phone"),
-                        rs.getString("first_name"),
-                        rs.getString("last_name"),
-                        rs.getTimestamp("added_at").toInstant()
-                ))
-                .list();
-    }
-
-    @Transactional
-    public void addMember(UUID orgId, UUID userId) {
-        jdbcClient.sql("""
-                INSERT INTO organization_members (organization_id, user_id, added_at)
-                VALUES (:orgId, :userId, :now)
-                """)
-                .param("orgId", orgId)
-                .param("userId", userId)
-                .param("now", Timestamp.from(timeProvider.now()))
-                .update();
-    }
-
-    @Transactional
-    public int removeMember(UUID orgId, UUID userId) {
-        return jdbcClient.sql("""
-                DELETE FROM organization_members WHERE organization_id = :orgId AND user_id = :userId
-                """)
-                .param("orgId", orgId)
-                .param("userId", userId)
-                .update();
-    }
-
-    @Transactional
-    public void recordTripInvoice(UUID orgId, UUID tripId, long amountMinorUnits, Instant billedAt) {
-        jdbcClient.sql("""
-                INSERT INTO organization_invoices (id, organization_id, trip_id, amount_minor, status, billed_at)
-                VALUES (:id, :orgId, :tripId, :amount, 'UNPAID', :billedAt)
-                ON CONFLICT (trip_id) DO NOTHING
-                """)
-                .param("id", UUID.randomUUID())
-                .param("orgId", orgId)
-                .param("tripId", tripId)
-                .param("amount", amountMinorUnits)
-                .param("billedAt", Timestamp.from(billedAt))
-                .update();
-    }
-
-    @Transactional(readOnly = true)
-    public CursorPage<OrganizationAdminPort.OrganizationInvoicePeriodSummary> listInvoices(
-            UUID orgId, String cursor, Integer limit
-    ) {
-        int normalizedLimit = CursorCodec.normalizeLimit(limit);
-        CursorCodec.CursorToken token = CursorCodec.decode(cursor);
-        record RawInvoiceRow(UUID id, long amountMinor, String status, Instant billedAt) {
-        }
-        List<RawInvoiceRow> rows = jdbcClient.sql("""
-                SELECT id, amount_minor, status, billed_at
-                FROM organization_invoices
-                WHERE organization_id = :orgId
-                  AND (CAST(:cursorAt AS timestamptz) IS NULL OR (billed_at < CAST(:cursorAt AS timestamptz)
-                       OR (billed_at = CAST(:cursorAt AS timestamptz) AND id < CAST(:cursorId AS uuid))))
-                ORDER BY billed_at DESC, id DESC
-                LIMIT :limitPlusOne
-                """)
-                .param("orgId", orgId)
-                .param("cursorAt", token != null ? Timestamp.from(token.createdAt()) : null)
-                .param("cursorId", token != null ? token.id() : null)
-                .param("limitPlusOne", normalizedLimit + 1)
-                .query((rs, rowNum) -> new RawInvoiceRow(
-                        rs.getObject("id", UUID.class),
-                        rs.getLong("amount_minor"),
-                        rs.getString("status"),
-                        rs.getTimestamp("billed_at").toInstant()
-                ))
-                .list();
-
-        boolean hasNext = rows.size() > normalizedLimit;
-        List<RawInvoiceRow> sliced = hasNext ? rows.subList(0, normalizedLimit) : rows;
-        List<OrganizationAdminPort.OrganizationInvoicePeriodSummary> mapped = sliced.stream()
-                .map(r -> {
-                    var date = r.billedAt().atZone(ZoneOffset.ofHours(6)).toLocalDate();
-                    return new OrganizationAdminPort.OrganizationInvoicePeriodSummary(
-                            r.id(), date, date, 1, r.amountMinor(), r.status());
-                })
-                .toList();
-        String nextCursor = hasNext && !sliced.isEmpty()
-                ? CursorCodec.encode(new CursorCodec.CursorToken(sliced.getLast().billedAt(), sliced.getLast().id()))
-                : null;
-        return new CursorPage<>(mapped, new PageInfo(nextCursor, hasNext, normalizedLimit));
     }
 }
