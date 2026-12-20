@@ -106,6 +106,13 @@ public class PaymentJdbcRepository {
 
     @Transactional
     public Optional<CachedIdempotency> findIdempotencyForUpdate(UUID userId, UUID key, String expectedHash) {
+        // Serialize concurrent requests sharing (userId, idempotency_key) even before any row exists.
+        jdbcClient.sql("SELECT pg_advisory_xact_lock(hashtext(:userKey), hashtext(:idemKey))")
+                .param("userKey", userId.toString())
+                .param("idemKey", key.toString())
+                .query((rs, rowNum) -> Boolean.TRUE)
+                .single();
+
         Optional<CachedIdempotency> row = jdbcClient.sql("""
                 SELECT request_hash, response_body::text AS body
                 FROM idempotency_keys

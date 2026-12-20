@@ -276,6 +276,26 @@ public class DriverJdbcRepository {
                 .update();
     }
 
+    private static final String AVAILABLE_CANDIDATE_CONDITIONS = """
+            u.status = 'ACTIVE'
+              AND dp.is_online = TRUE
+              AND dp.verification_status = 'VERIFIED'
+              AND v.approved = TRUE
+              AND v.car_class = :carClass
+              AND (:womenOnly = FALSE OR dp.women_verified = TRUE)
+              AND dp.last_location IS NOT NULL
+              AND NOT EXISTS (
+                  SELECT 1 FROM trips t
+                  WHERE t.driver_id = dp.user_id
+                    AND t.status NOT IN ('COMPLETED', 'CANCELLED', 'NO_DRIVER_FOUND')
+              )
+              AND NOT EXISTS (
+                  SELECT 1 FROM dispatch_offers o
+                  WHERE o.driver_id = dp.user_id
+                    AND o.status = 'PENDING'
+              )
+            """;
+
     @Transactional(readOnly = true)
     public int countNearbyVerifiedOnlineDrivers(GeoPoint pickup, CarClass carClass, boolean womenOnly, int radiusMeters) {
         String sql = """
@@ -283,13 +303,7 @@ public class DriverJdbcRepository {
                 FROM driver_profiles dp
                 JOIN users u ON u.id = dp.user_id
                 JOIN vehicles v ON v.driver_user_id = dp.user_id
-                WHERE u.status = 'ACTIVE'
-                  AND dp.is_online = TRUE
-                  AND dp.verification_status = 'VERIFIED'
-                  AND v.approved = TRUE
-                  AND v.car_class = :carClass
-                  AND (:womenOnly = FALSE OR dp.women_verified = TRUE)
-                  AND dp.last_location IS NOT NULL
+                WHERE """ + "\n" + AVAILABLE_CANDIDATE_CONDITIONS + """
                   AND ST_DWithin(dp.last_location, ST_SetSRID(ST_MakePoint(:lng, :lat), 4326)::geography, :radius)
                 """;
         Integer count = jdbcClient.sql(sql)
@@ -319,14 +333,7 @@ public class DriverJdbcRepository {
                 FROM driver_profiles dp
                 JOIN users u ON u.id = dp.user_id
                 JOIN vehicles v ON v.driver_user_id = dp.user_id
-                WHERE u.status = 'ACTIVE'
-                  AND dp.is_online = TRUE
-                  AND dp.verification_status = 'VERIFIED'
-                  AND v.approved = TRUE
-                  AND v.car_class = :carClass
-                  AND (:womenOnly = FALSE OR dp.women_verified = TRUE)
-                  AND dp.last_location IS NOT NULL
-                """ + excludedClause + """
+                WHERE """ + "\n" + AVAILABLE_CANDIDATE_CONDITIONS + excludedClause + """
                   AND ST_DWithin(dp.last_location, ST_SetSRID(ST_MakePoint(:lng, :lat), 4326)::geography, :radius)
                 ORDER BY dist_m ASC
                 LIMIT 1

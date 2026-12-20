@@ -71,6 +71,13 @@ public class IdempotencyJdbcRepository {
 
     @Transactional
     public Optional<StoredIdempotencyRecord> findExistingForUpdate(UUID userId, UUID key, String expectedHash) {
+        // Serialize concurrent requests sharing (userId, idempotency_key) even before any row exists.
+        jdbcClient.sql("SELECT pg_advisory_xact_lock(hashtext(:userKey), hashtext(:idemKey))")
+                .param("userKey", userId.toString())
+                .param("idemKey", key.toString())
+                .query((rs, rowNum) -> Boolean.TRUE)
+                .single();
+
         Optional<StoredIdempotencyRecord> existing = jdbcClient.sql("""
                 SELECT request_hash, response_status, response_body::text AS body
                 FROM idempotency_keys

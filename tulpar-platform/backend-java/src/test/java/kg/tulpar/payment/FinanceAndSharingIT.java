@@ -22,6 +22,7 @@ import kg.tulpar.rating.application.RatingAndComplaintService;
 import kg.tulpar.sharing.application.ShareTripService;
 import kg.tulpar.trip.application.TripDispatchService;
 import kg.tulpar.trip.application.TripLifecycleService;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -57,6 +58,12 @@ class FinanceAndSharingIT extends AbstractPostgisIT {
     private PriceQuoteJdbcRepository quoteRepo;
     @Autowired
     private JdbcClient jdbcClient;
+
+    @BeforeEach
+    void isolateSharedDbState() {
+        jdbcClient.sql("UPDATE driver_profiles SET is_online = FALSE").update();
+        jdbcClient.sql("UPDATE dispatch_offers SET status = 'CANCELLED' WHERE status = 'PENDING'").update();
+    }
 
     @Test
     void endToEndPaymentLedgerRatingsAndShareTripRedaction() {

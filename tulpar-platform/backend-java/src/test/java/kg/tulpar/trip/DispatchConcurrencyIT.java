@@ -17,6 +17,7 @@ import kg.tulpar.pricing.infrastructure.persistence.PriceQuoteJdbcRepository;
 import kg.tulpar.trip.application.TripDispatchService;
 import kg.tulpar.trip.application.TripLifecycleService;
 import kg.tulpar.trip.domain.TripModels;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -51,6 +52,12 @@ class DispatchConcurrencyIT extends AbstractPostgisIT {
 
     @Autowired
     private JdbcClient jdbcClient;
+
+    @BeforeEach
+    void isolateSharedDbState() {
+        jdbcClient.sql("UPDATE driver_profiles SET is_online = FALSE").update();
+        jdbcClient.sql("UPDATE dispatch_offers SET status = 'CANCELLED' WHERE status = 'PENDING'").update();
+    }
 
     @Test
     void idempotentDoubleSubmitCreatesSingleTripAndAcceptVsTimeoutRaceNeverDoubleAssigns() throws Exception {

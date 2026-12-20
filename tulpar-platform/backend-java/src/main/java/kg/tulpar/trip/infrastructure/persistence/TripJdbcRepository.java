@@ -403,6 +403,16 @@ public class TripJdbcRepository {
     }
 
     @Transactional(readOnly = true)
+    public boolean hasPendingOfferForTrip(UUID tripId) {
+        Boolean exists = jdbcClient.sql(
+                        "SELECT EXISTS(SELECT 1 FROM dispatch_offers WHERE trip_id = :tripId AND status = 'PENDING')")
+                .param("tripId", tripId)
+                .query(Boolean.class)
+                .single();
+        return Boolean.TRUE.equals(exists);
+    }
+
+    @Transactional(readOnly = true)
     public int nextOfferSequence(UUID tripId) {
         Integer maxSeq = jdbcClient.sql("SELECT COALESCE(MAX(sequence_no), 0) FROM dispatch_offers WHERE trip_id = :tripId")
                 .param("tripId", tripId)

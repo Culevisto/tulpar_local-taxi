@@ -81,7 +81,7 @@ public class TripDispatchService {
     @Transactional
     public void dispatchNextOffer(UUID tripId) {
         TripJdbcRepository.TripRow trip = tripRepo.findTripByIdForUpdate(tripId).orElse(null);
-        if (trip == null || trip.status() != TripStatus.SEARCHING_DRIVER) {
+        if (trip == null || trip.status() != TripStatus.SEARCHING_DRIVER || tripRepo.hasPendingOfferForTrip(tripId)) {
             return;
         }
         advanceDispatchLocked(trip, timeProvider.now());
