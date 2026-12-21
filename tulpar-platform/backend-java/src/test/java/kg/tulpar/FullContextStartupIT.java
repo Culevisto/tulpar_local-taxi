@@ -7,6 +7,7 @@ import kg.tulpar.admin.api.AdminEntryPointController;
 import kg.tulpar.admin.api.AdminGovernanceController;
 import kg.tulpar.admin.api.AdminOrganizationController;
 import kg.tulpar.admin.api.AdminTripController;
+import kg.tulpar.admin.application.AuditLogQueryService;
 import kg.tulpar.admin.application.SystemSettingsService;
 import kg.tulpar.admin.domain.SystemSettingsPort;
 import kg.tulpar.payment.api.DriverLedgerController;
@@ -19,6 +20,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationContext;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Instant;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -32,6 +34,9 @@ class FullContextStartupIT extends AbstractPostgisIT {
 
     @Autowired
     private SystemSettingsService systemSettingsService;
+
+    @Autowired
+    private AuditLogQueryService auditLogQueryService;
 
     @Autowired
     private TransactionTemplate transactionTemplate;
@@ -59,5 +64,13 @@ class FullContextStartupIT extends AbstractPostgisIT {
 
         SystemSettingsPort.SettingsView afterRollback = systemSettingsService.getSettings();
         assertThat(afterRollback.quoteTtlSeconds()).isEqualTo(initial.quoteTtlSeconds());
+
+        // Regression test: null audit log filters must execute cleanly on PostgreSQL without untyped parameter 500s.
+        var unfiltered = auditLogQueryService.listAuditLogs(null, null, null, null, null, null, 20);
+        assertThat(unfiltered.items()).isNotNull();
+        var filtered = auditLogQueryService.listAuditLogs(
+                null, "NON_EXISTENT_ACTION", "TRIP",
+                Instant.now().minusSeconds(60), Instant.now().plusSeconds(60), null, 5);
+        assertThat(filtered.items()).isEmpty();
     }
 }
