@@ -18,3 +18,5 @@ dist/
 backups/
 *.dump
 .env
+*.docx
+
