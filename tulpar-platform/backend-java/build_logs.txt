@@ -1,2 +1,0 @@
-zoxide: you are already in the only match
-Error: Directory not found
