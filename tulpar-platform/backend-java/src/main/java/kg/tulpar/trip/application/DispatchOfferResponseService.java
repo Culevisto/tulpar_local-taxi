@@ -121,6 +121,9 @@ public class DispatchOfferResponseService {
         idempotencyStore.save(driverId, key, requestHash, 200, view);
 
         RouteMetrics metrics = new RouteMetrics(updatedTrip.plannedDistanceMeters(), updatedTrip.coveredDistanceMeters());
+        eventPublisher.publishEvent(new TripDomainEvents.TripAssignedEvent(
+                tripId, updatedTrip.commuterId(), driverId, now
+        ));
         eventPublisher.publishEvent(new TripDomainEvents.TripStatusChangedEvent(
                 tripId, TripStatus.SEARCHING_DRIVER, TripStatus.DRIVER_ASSIGNED,
                 updatedTrip.commuterId(), driverId, true, metrics.progressPercent(), now

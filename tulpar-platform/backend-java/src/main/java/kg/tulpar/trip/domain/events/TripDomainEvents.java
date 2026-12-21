@@ -16,6 +16,14 @@ public final class TripDomainEvents {
     public record TripCreatedEvent(UUID tripId) {
     }
 
+    public record TripAssignedEvent(
+            UUID tripId,
+            UUID commuterId,
+            UUID driverId,
+            Instant assignedAt
+    ) {
+    }
+
     public record TripStatusChangedEvent(
             UUID tripId,
             TripStatus previousStatus,
