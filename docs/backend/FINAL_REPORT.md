@@ -1,7 +1,7 @@
 # Tulpar Backend — Final Implementation, Architecture & Verification Report (`M1` – `M9`)
 
 **Date:** 2026-12-21  
-**Architecture:** Spring Boot `3.4.3` (Java `21` release target) Acyclic Modular Monolith (`kg.tulpar.*`, `208` main files / `16,178` LOC, `<= 401` lines per file) + Python `3.12` FastAPI Stateless Pricing & Traffic Engine (`tulpar-platform/ml-simulator-python/`) + PostgreSQL `16.4` / PostGIS `3.4.3` (`V1`–`V8` Flyway migrations + `dev`-only Bishkek seed).  
+**Architecture:** Spring Boot `3.4.3` (Java `21` release target) Acyclic Modular Monolith (`kg.tulpar.*`, `209` main files / `16,338` LOC) + Python `3.12` FastAPI Stateless Pricing & Traffic Engine (`tulpar-platform/ml-simulator-python/`) + PostgreSQL `16.4` / PostGIS `3.4.3` (`V1`–`V8` Flyway migrations + `dev`-only Bishkek seed).  
 **Detailed Release Audit:** [VERIFICATION_REPORT.md](VERIFICATION_REPORT.md) | **API Contract Diff:** [CONTRACT_DIFF.md](CONTRACT_DIFF.md) | **Generated OpenAPI Spec:** [openapi-generated.json](../api/openapi-generated.json)
 
 ---
@@ -9,14 +9,14 @@
 ## 1. Delivered Scope & Refactored Modular Architecture
 
 - **M1 (Foundation, PostGIS, Error Registry & Observability):**
-  - `tulpar-platform/docker-compose.yml` (`postgis`, `ml-simulator-python`, `backend-java`, optional `osrm` profile), `tulpar-platform/.env.example`, Dockerfiles (non-root `tulpar` runtime user across both services), and `.github/workflows/backend-ci.yml`.
+  - `tulpar-platform/docker-compose.yml` (`postgis`, `ml-simulator-python`, `backend-java`, optional `osrm` profile), `tulpar-platform/.env.example`, Dockerfiles (non-root `tulpar` runtime user across both services), `server.forward-headers-strategy: framework` for reverse-proxy client IP preservation, and `.github/workflows/backend-ci.yml`.
   - Spring profiles (`application.yml`, `application-dev.yml`, `application-test.yml`, `application-prod.yml`), structured JSON logging (`logback-spring.xml` + `MaskingJsonGeneratorDecorator`), Springdoc OpenAPI 3 (`OpenApiConfig`, enabled in `dev`, disabled in `application.yml` & `application-prod.yml`).
   - `kg.tulpar.common`: `Money` (`BIGINT` KGS tyiyn + `HALF_UP` basis points), `GeoPoint` (Bishkek bounding-box guard), `PhoneNumber`, `RouteMetrics` (exact integer 50% threshold), `ErrorCode` (`25` RFC 7807 error codes), `GlobalExceptionHandler`, `CursorCodec` / `CursorPage`, shared `IdempotencyJdbcStore`, `TimeProvider`.
   - Flyway `V1__enable_postgis_and_settings.sql`.
 - **M2 (`identity`, `notification`, `admin` Auth & Audit):**
   - Flyway `V2__identity_and_staff.sql`.
   - Kyrgyz phone validation (`libphonenumber` + DB prefix allowlist + regex `^\+996[0-9]{9}$`), HMAC-SHA256 OTP (`5m` TTL, max `5` attempts, `dev`-only `tulpar.security.dev-static-otp` blocked in `prod`), `SmsGateway` (`LoggingSmsGateway` rejects `prod` profile on startup; `HttpSmsGateway`).
-  - Dual-audience JWT filter chains (`tulpar-client` vs `tulpar-crm`, plus shared `geo`/`traffic/tiles` matcher), SHA-256 refresh token rotation + family reuse revocation (`RefreshTokenTxHelper`), Bucket4j + Caffeine rate limiting (`RateLimiterService` non-burning precheck).
+  - Dual-audience JWT filter chains (`tulpar-client`, `tulpar-crm`, dedicated `ADMIN`-restricted `/actuator/**` Prometheus chain while preserving public `/actuator/health/**`, plus shared `geo`/`traffic/tiles` matcher), SHA-256 refresh token rotation + family reuse revocation (`RefreshTokenTxHelper`), Bucket4j + Caffeine rate limiting (`RateLimiterService` non-burning precheck).
   - Decomposed `admin` governance: `StaffAuthService`, `SystemSettingsService` (commit-safe `afterCommit()` cache invalidation), `StaffManagementService`, `UserModerationService`, `AuditLogQueryService` (`JpaSpecificationExecutor` dynamic Criteria predicates), and `@Transactional @AuditedAction` CRM facades (`AdminDriverModerationService`, `AdminTripCommandService`, `AdminOrganizationService`, `AdminEntryPointService`, `AdminComplaintService`).
 - **M3 (`geo`, `driver` Onboarding & PostGIS Spatial Lookup):**
   - Flyway `V3__drivers_vehicles_and_entry_points.sql` (`FILLFACTOR=70` on `driver_profiles`, PostGIS `GEOGRAPHY(Point, 4326)`, GiST spatial indexes).
@@ -29,6 +29,7 @@
   - Flyway `V5__trips_stops_offers_and_telemetry.sql` (partial unique indexes `ux_trips_active_commuter`, `ux_trips_active_driver`, `ux_offers_pending_driver`).
   - Decomposed `trip`: `TripCreationService`, `TripCancellationService`, `TripProgressionService`, `TripAdminService`, `TripReadService`, `DispatchOfferDispatcher`, `DispatchOfferResponseService`, `DispatchOfferExpiryService`, `DispatchTimeoutScheduler`, and focused persistence adapters (`TripJdbcRepository`, `TripStopJdbcRepository`, `DispatchOfferJdbcRepository`, `TripTelemetryJdbcRepository`).
   - Strict lock ordering (`trips FOR UPDATE -> dispatch_offers FOR UPDATE`) + optimistic version checks + `@Scheduled(fixedDelay = 1000)` 20s offer timeout advancement & stranded trip recovery.
+  - `TripNotificationListener` (`AFTER_COMMIT` post-transaction dispatch via `NotificationPort` on `DispatchOfferIssuedEvent`, `TripAssignedEvent`, `TripStatusChangedEvent`, and `TripCancelledEvent`).
   - `AdminTripQueryService` composes full `TripAdminDetail` (`trip`, `events`, `payment`, `ratings`, `complaints`) via read-only ports.
 - **M6 (Real-Time STOMP & GPS Telemetry):**
   - Raw WebSocket STOMP `/ws` (`10000,10000` heartbeats), `StompAuthChannelInterceptor` authenticating/revalidating `CONNECT`, `SUBSCRIBE`, and `SEND` (`Authorization: Bearer` or `X-Share-Token`, plus `isVerifiedActive` driver check), and `tulpar.stomp.active.sessions` gauge.
@@ -47,10 +48,10 @@
 
 ## 2. Latest Verification Results (`2026-12-21`)
 
-1. **Java Backend (`mvn -f tulpar-platform/backend-java/pom.xml -B verify`):**
-   - Compiled **208** main `.java` files (`16,178` LOC) and **39** test `.java` files (`--release 21`, JDK `27.0.1.1`).
-   - **Surefire:** **Tests run: 94, Failures: 0, Errors: 0, Skipped: 0** across **31** test classes (`ModuleArchitectureTest` **18/18** including acyclic module slices & constructor bean DAG; `OpenApiContractGenerationTest` **1/1**; `ProdSafetyAndLogRedactionTest` **4/4**).
-   - **Failsafe (`*IT` against Testcontainers `1.21.4` + `postgis/postgis:16-3.4-alpine`):** **Tests run: 12, Failures: 0, Errors: 0, Skipped: 0** across all `7` integration classes (`AuthSecurityIT` `3`, `DriverAndGeoIT` `2`, `PricingQuoteIT` `1`, `DispatchConcurrencyIT` `2`, `FinanceAndSharingIT` `2`, `AnalyticsIT` `1`, `FullContextStartupIT` `1`).
+1. **Java Backend (`mvn -f tulpar-platform/backend-java/pom.xml -B -s tulpar-platform/backend-java/.mvn/settings-mirror.xml verify`):**
+   - Compiled **209** main `.java` files (`16,338` LOC) and **40** test `.java` files (`--release 21`, JDK `27.0.1.1`).
+   - **Surefire:** **Tests run: 98, Failures: 0, Errors: 0, Skipped: 0** across **32** test classes (`ModuleArchitectureTest` **18/18** including acyclic module slices & constructor bean DAG; `TripNotificationListenerTest` **3/3**; `SecurityRbacWebMvcTest` **5/5**; `OpenApiContractGenerationTest` **1/1**; `ProdSafetyAndLogRedactionTest` **4/4**).
+   - **Failsafe (`*IT` against Testcontainers `1.21.4` + `postgis/postgis:16-3.4-alpine`):** **Tests run: 13, Failures: 0, Errors: 0, Skipped: 0** across all `7` integration classes (`AuthSecurityIT` `4`, `DriverAndGeoIT` `2`, `PricingQuoteIT` `1`, `DispatchConcurrencyIT` `2`, `FinanceAndSharingIT` `2`, `AnalyticsIT` `1`, `FullContextStartupIT` `1`).
 2. **OpenAPI 3 Export (`docs/api/openapi-generated.json`):**
    - Diffed against live `GET http://localhost:8080/v3/api-docs`: matching **60** REST paths and **69** operations aligned with `docs/api/API_CONTRACT_v1.md` (`server.url` differs only by runtime port `:8080`).
 3. **Python Pricing Engine (`tulpar-platform/ml-simulator-python/`):**
