@@ -10,12 +10,14 @@ import kg.tulpar.common.domain.TulparException;
 import kg.tulpar.common.domain.enums.Gender;
 import kg.tulpar.common.domain.enums.UserRole;
 import kg.tulpar.identity.application.AuthService;
+import kg.tulpar.identity.infrastructure.security.JwtTokenService;
 import kg.tulpar.identity.infrastructure.persistence.OtpChallengeEntity;
 import kg.tulpar.identity.infrastructure.persistence.OtpChallengeJpaRepository;
 import kg.tulpar.notification.domain.SmsGateway;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.actuate.observability.AutoConfigureObservability;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpHeaders;
@@ -37,12 +39,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest
 @AutoConfigureMockMvc
+@AutoConfigureObservability
 @Tag("integration")
 class AuthSecurityIT extends AbstractPostgisIT {
 
@@ -63,6 +67,9 @@ class AuthSecurityIT extends AbstractPostgisIT {
 
     @Autowired
     private TimeProvider timeProvider;
+
+    @Autowired
+    private JwtTokenService jwtTokenService;
 
     @Autowired
     private MockMvc mockMvc;
@@ -204,5 +211,71 @@ class AuthSecurityIT extends AbstractPostgisIT {
         long refreshSuccesses = List.of(refOut1, refOut2).stream().filter(s -> s.startsWith("OK:")).count();
         assertThat(refreshSuccesses).isEqualTo(1L);
         assertThat(List.of(refOut1, refOut2)).anyMatch(s -> s.equals("ERR:REFRESH_TOKEN_INVALID"));
+    }
+
+    @Test
+    void protectsPrometheusActuatorByAdminRoleAndUsesForwardedIpForRateLimiting() throws Exception {
+        mockMvc.perform(get("/actuator/health/readiness"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("UP"));
+
+        mockMvc.perform(get("/actuator/prometheus"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.errorCode").value("UNAUTHORIZED"));
+
+        String commuterToken = jwtTokenService.issueAccessToken(
+                UUID.randomUUID(), UserRole.COMMUTER, JwtTokenService.AUDIENCE_CLIENT).token();
+        mockMvc.perform(get("/actuator/prometheus")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + commuterToken))
+                .andExpect(status().isForbidden());
+
+        StaffUserEntity admin = staffRepo.findByEmailIgnoreCase("admin-actuator@tulpar.kg")
+                .orElseGet(() -> staffRepo.save(new StaffUserEntity(
+                        "admin-actuator@tulpar.kg",
+                        passwordEncoder.encode("StrongPass123!"),
+                        "Admin Actuator",
+                        UserRole.ADMIN,
+                        timeProvider.now())));
+        StaffUserEntity manager = staffRepo.findByEmailIgnoreCase("mgr-actuator@tulpar.kg")
+                .orElseGet(() -> staffRepo.save(new StaffUserEntity(
+                        "mgr-actuator@tulpar.kg",
+                        passwordEncoder.encode("StrongPass123!"),
+                        "Manager Actuator",
+                        UserRole.MANAGER,
+                        timeProvider.now())));
+
+        String managerToken = jwtTokenService.issueAccessToken(
+                manager.getId(), UserRole.MANAGER, JwtTokenService.AUDIENCE_CRM).token();
+        mockMvc.perform(get("/actuator/prometheus")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + managerToken))
+                .andExpect(status().isForbidden());
+
+        String adminToken = jwtTokenService.issueAccessToken(
+                admin.getId(), UserRole.ADMIN, JwtTokenService.AUDIENCE_CRM).token();
+        mockMvc.perform(get("/actuator/prometheus")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
+                .andExpect(status().isOk());
+
+        // ForwardedHeaderFilter honors X-Forwarded-For so hourly IP OTP quotas isolate proxied clients cleanly.
+        for (int i = 0; i < 20; i++) {
+            String phone = String.format("+9967031000%02d", i);
+            mockMvc.perform(post("/api/v1/auth/otp/request")
+                            .header("X-Forwarded-For", "198.51.100.10")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"phone\":\"" + phone + "\",\"intendedRole\":\"COMMUTER\"}"))
+                    .andExpect(status().isOk());
+        }
+        mockMvc.perform(post("/api/v1/auth/otp/request")
+                        .header("X-Forwarded-For", "198.51.100.10")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"phone\":\"+996703100020\",\"intendedRole\":\"COMMUTER\"}"))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.errorCode").value("RATE_LIMIT_EXCEEDED"));
+
+        mockMvc.perform(post("/api/v1/auth/otp/request")
+                        .header("X-Forwarded-For", "198.51.100.20")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"phone\":\"+996703100021\",\"intendedRole\":\"COMMUTER\"}"))
+                .andExpect(status().isOk());
     }
 }

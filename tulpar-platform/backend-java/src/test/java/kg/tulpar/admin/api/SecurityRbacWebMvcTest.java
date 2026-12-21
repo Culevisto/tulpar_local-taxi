@@ -189,4 +189,34 @@ class SecurityRbacWebMvcTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.phone").value("+996700123456"));
     }
+
+    @Test
+    void restrictsActuatorPrometheusToCrmAdminWhileAllowingAdminThroughFilterChain() throws Exception {
+        mockMvc.perform(get("/actuator/prometheus"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.errorCode").value("UNAUTHORIZED"));
+
+        String commuterToken = jwtTokenService.issueAccessToken(
+                UUID.randomUUID(), UserRole.COMMUTER, JwtTokenService.AUDIENCE_CLIENT).token();
+        mockMvc.perform(get("/actuator/prometheus")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + commuterToken))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.errorCode").value("FORBIDDEN"));
+
+        String managerToken = jwtTokenService.issueAccessToken(
+                UUID.randomUUID(), UserRole.MANAGER, JwtTokenService.AUDIENCE_CRM).token();
+        mockMvc.perform(get("/actuator/prometheus")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + managerToken))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.errorCode").value("FORBIDDEN"));
+
+        String adminToken = jwtTokenService.issueAccessToken(
+                UUID.randomUUID(), UserRole.ADMIN, JwtTokenService.AUDIENCE_CRM).token();
+        // Actuator endpoint beans are not registered in @WebMvcTest; reaching 404 proves authorization succeeded.
+        mockMvc.perform(get("/actuator/prometheus")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.errorCode").value("RESOURCE_NOT_FOUND"));
+    }
 }

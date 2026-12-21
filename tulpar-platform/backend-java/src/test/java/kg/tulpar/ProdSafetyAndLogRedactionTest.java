@@ -106,6 +106,7 @@ class ProdSafetyAndLogRedactionTest {
         assertThat(prodProps).isNotNull();
         assertThat(prodProps.getProperty("springdoc.api-docs.enabled")).isEqualTo("false");
         assertThat(prodProps.getProperty("springdoc.swagger-ui.enabled")).isEqualTo("false");
+        assertThat(prodProps.getProperty("server.forward-headers-strategy")).isEqualTo("framework");
 
         YamlPropertiesFactoryBean baseAndDev = new YamlPropertiesFactoryBean();
         baseAndDev.setResources(

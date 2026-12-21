@@ -79,6 +79,30 @@ public class SecurityConfig {
 
     @Bean
     @Order(2)
+    public SecurityFilterChain actuatorSecurityFilterChain(HttpSecurity http) throws Exception {
+        var jwtFilter = new JwtBearerAuthenticationFilter(
+                JwtTokenService.AUDIENCE_CRM, jwtTokenService, statusValidators, errorWriter);
+        http
+                .securityMatcher("/actuator/**")
+                .csrf(AbstractHttpConfigurer::disable)
+                .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .authorizeHttpRequests(auth -> auth
+                        .dispatcherTypeMatchers(DispatcherType.ASYNC, DispatcherType.ERROR).permitAll()
+                        .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
+                        .anyRequest().hasRole("ADMIN")
+                )
+                .exceptionHandling(ex -> ex
+                        .authenticationEntryPoint((req, res, e) ->
+                                errorWriter.write(res, ErrorCode.UNAUTHORIZED, "Admin authentication required."))
+                        .accessDeniedHandler((req, res, e) ->
+                                errorWriter.write(res, ErrorCode.FORBIDDEN, "Admin role required."))
+                )
+                .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class);
+        return http.build();
+    }
+
+    @Bean
+    @Order(3)
     public SecurityFilterChain sharedGeoSecurityFilterChain(HttpSecurity http) throws Exception {
         var jwtFilter = new JwtBearerAuthenticationFilter(
                 Set.of(JwtTokenService.AUDIENCE_CLIENT, JwtTokenService.AUDIENCE_CRM),
@@ -110,7 +134,7 @@ public class SecurityConfig {
     }
 
     @Bean
-    @Order(3)
+    @Order(4)
     public SecurityFilterChain clientSecurityFilterChain(HttpSecurity http) throws Exception {
         var jwtFilter = new JwtBearerAuthenticationFilter(
                 JwtTokenService.AUDIENCE_CLIENT, jwtTokenService, statusValidators, errorWriter);
@@ -127,11 +151,8 @@ public class SecurityConfig {
                             "/api/v1/auth/refresh",
                             "/api/v1/trips/track/*",
                             "/ws",
-                            "/ws/**",
-                            "/actuator/health/**",
-                            "/actuator/prometheus"
+                            "/ws/**"
                     ).permitAll();
-                    auth.requestMatchers("/actuator/**").hasRole("ADMIN");
                     if (openApiEnabled) {
                         auth.requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll();
                     }
