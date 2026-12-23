@@ -1,0 +1,53 @@
+package kg.tulpar.admin.application;
+
+import kg.tulpar.trip.domain.TripAdminPort;
+import kg.tulpar.trip.domain.TripModels;
+import kg.tulpar.trip.domain.TripPaymentSnapshotPort;
+import kg.tulpar.trip.domain.TripRatingSnapshotPort;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * Admin read-only orchestrator composing full trip inspection details downward from trip, payment, and rating ports.
+ */
+@Service
+public class AdminTripQueryService {
+
+    public record TripAdminDetail(
+            TripModels.TripView trip,
+            List<TripAdminPort.TripEventView> events,
+            TripPaymentSnapshotPort.PaymentAdminSnapshot payment,
+            List<TripRatingSnapshotPort.RatingSummarySnapshot> ratings,
+            List<TripRatingSnapshotPort.ComplaintSummarySnapshot> complaints
+    ) {
+    }
+
+    private final TripAdminPort tripAdminPort;
+    private final TripPaymentSnapshotPort paymentSnapshotPort;
+    private final TripRatingSnapshotPort ratingSnapshotPort;
+
+    public AdminTripQueryService(
+            TripAdminPort tripAdminPort,
+            TripPaymentSnapshotPort paymentSnapshotPort,
+            TripRatingSnapshotPort ratingSnapshotPort
+    ) {
+        this.tripAdminPort = tripAdminPort;
+        this.paymentSnapshotPort = paymentSnapshotPort;
+        this.ratingSnapshotPort = ratingSnapshotPort;
+    }
+
+    @Transactional(readOnly = true)
+    public TripAdminDetail getTripDetail(UUID tripId) {
+        TripAdminPort.TripCoreAdminDetail core = tripAdminPort.getTripCoreDetail(tripId);
+        return new TripAdminDetail(
+                core.trip(),
+                core.events(),
+                paymentSnapshotPort.findDetailByTripId(tripId).orElse(null),
+                ratingSnapshotPort.findRatingsByTripId(tripId),
+                ratingSnapshotPort.findComplaintsByTripId(tripId)
+        );
+    }
+}

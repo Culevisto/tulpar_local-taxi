@@ -1,0 +1,9 @@
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+
+tulpar:
+  sms:
+    provider: ${TULPAR_SMS_PROVIDER:http}
