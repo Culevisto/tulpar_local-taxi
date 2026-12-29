@@ -1,0 +1,67 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Цвета из макета, без изменений */
+:root {
+  --bg-canvas: #F8FAFC; --bg-surface: #FFFFFF; --bg-elevated: #F1F5F9; --border-col: #E2E8F0;
+  --text-primary: #0F172A; --text-secondary: #475569;
+  --brand-teal: #0D9488; --accent-blue: #2563EB; --women-pink: #DB2777;
+  --color-success: #16A34A; --color-warning: #D97706; --color-danger: #DC2626;
+  --map-bg: #EAF0F6; --map-road: #FFFFFF; --map-road-minor: #DCE4EE; --map-park: #D6EADF; --map-block: #E1E8F0;
+}
+html.dark {
+  color-scheme: dark;
+  --bg-canvas: #0B0F17; --bg-surface: #131A26; --bg-elevated: #1C2636; --border-col: #263348;
+  --text-primary: #F8FAFC; --text-secondary: #94A3B8;
+  --brand-teal: #14B8A6; --accent-blue: #3B82F6; --women-pink: #F472B6;
+  --color-success: #22C55E; --color-warning: #F59E0B; --color-danger: #EF4444;
+  --map-bg: #0D131E; --map-road: #1F2A3C; --map-road-minor: #151E2E; --map-park: #112622; --map-block: #111824;
+}
+body { background-color: var(--bg-canvas); color: var(--text-primary); margin: 0; transition: background-color .2s ease, color .2s ease; }
+
+@layer components {
+  .tabular-mono { @apply font-mono; font-variant-numeric: tabular-nums; }
+  .field { @apply w-full h-9 px-3 rounded-[8px] bg-elevated border border-bordercol text-xs focus:outline-none focus:border-brand transition-colors placeholder:text-muted disabled:opacity-60; }
+  textarea.field { @apply h-auto p-2.5 rounded-btn; }
+  .field[aria-invalid='true'] { @apply border-danger; }
+  .filter { @apply h-8 px-3 rounded-btn bg-surface border border-bordercol text-xs focus:outline-none focus:border-brand placeholder:text-muted; }
+  .label { @apply block text-xs text-muted font-semibold mb-1; }
+  .btn { @apply h-9 px-4 rounded-btn text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-opacity disabled:opacity-40 disabled:cursor-not-allowed; }
+  .btn-brand { @apply btn bg-brand text-white hover:opacity-95; }
+  .btn-success { @apply btn bg-success text-white hover:opacity-95; }
+  .btn-danger { @apply btn bg-danger text-white hover:opacity-95; }
+  .btn-danger-o { @apply btn border border-danger/40 text-danger hover:bg-danger/10; }
+  .btn-warning-o { @apply btn border border-warning/40 text-warning hover:bg-warning/10; }
+  .btn-line { @apply btn border border-bordercol font-semibold hover:border-brand; }
+  .btn-tool { @apply h-8 px-3 rounded-btn bg-surface border border-bordercol hover:border-brand text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed; }
+  .btn-row { @apply px-2.5 py-1 rounded-[8px] border border-bordercol bg-surface font-semibold hover:border-brand whitespace-nowrap; }
+  .card { @apply bg-surface border border-bordercol rounded-card; }
+  .box { @apply p-3.5 rounded-btn bg-elevated border border-bordercol space-y-1.5 text-xs; }
+  .caption { @apply text-xs font-bold uppercase text-muted; }
+}
+:focus-visible { outline: 2px solid var(--brand-teal); outline-offset: 2px; }
+
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border-col); border-radius: 9999px; }
+@media (prefers-reduced-motion: reduce) { *, *::before { animation: none !important; transition: none !important; } }
+
+/* Карта */
+#root .leaflet-container { background: var(--map-bg); font-family: inherit; width: 100%; height: 100%; }
+#root .picking .leaflet-container { cursor: crosshair; }
+.map-road { stroke: var(--map-road); } .map-road-minor { stroke: var(--map-road-minor); }
+.map-park { fill: var(--map-park); } .map-area { stroke: var(--border-col); } .map-route { stroke: var(--brand-teal); }
+.map-label { color: var(--text-secondary); font-size: 11px; font-weight: 600; white-space: nowrap; pointer-events: none; }
+.map-pin { position: relative; width: 0; height: 0; }
+.map-pin i { position: absolute; left: -8px; top: -8px; width: 16px; height: 16px; border-radius: 99px; background: var(--accent-blue); border: 2.5px solid #fff; }
+.map-pin i.ring { border: 0; opacity: .22; left: -14px; top: -14px; width: 28px; height: 28px; }
+.map-pin.end i { background: var(--brand-teal); } .map-pin.car i { background: var(--color-warning); }
+#root .leaflet-control-attribution { background: color-mix(in srgb, var(--bg-surface) 80%, transparent); color: var(--text-secondary); font-size: 10px; }
+#root .leaflet-control-attribution a { color: inherit; }
+#root .leaflet-bar a, #root .leaflet-bar a:hover { background: var(--bg-surface); color: var(--text-primary); border-color: var(--border-col); }
+#root .leaflet-bar { border: 1px solid var(--border-col); border-radius: 10px; overflow: hidden; }
+.leaflet-top, .leaflet-bottom { z-index: 10; }
+.leaflet-container { isolation: isolate; }
+/* Готовый тёмный стиль карты слишком тёмный: улицы почти не видны. */
+.dark .maplibregl-canvas { filter: brightness(1.9); }

@@ -1,0 +1,130 @@
+import type { ErrorCode } from '../api/types';
+
+// Тексты макета сохранены. Новые фразы написал Claude.
+const errors: Record<ErrorCode | 'NETWORK' | 'UNKNOWN', string> = {
+  VALIDATION_ERROR: 'Please check the highlighted data and try again.',
+  INVALID_KG_PHONE: 'Enter a valid Kyrgyz mobile number, for example 0700 12-34-56.',
+  OUTSIDE_SERVICE_AREA: 'This point is outside the Bishkek service area.',
+  UNAUTHORIZED: 'Please sign in again.',
+  INVALID_CREDENTIALS: 'Wrong email or password.',
+  OTP_INVALID: 'Wrong code. Check the digits or request a new one.',
+  OTP_EXPIRED: 'The code has expired. Request a new one.',
+  REFRESH_TOKEN_INVALID: 'Your session has ended. Please sign in again.',
+  FORBIDDEN: 'You do not have access to this action.',
+  ACCOUNT_BLOCKED: 'Your account is suspended or blocked.',
+  WOMEN_OPTION_NOT_ELIGIBLE: 'The WOMEN option is available only to female passengers.',
+  DRIVER_NOT_VERIFIED: 'The driver is not verified.',
+  B2B_ORG_MEMBERSHIP_REQUIRED: 'The user is not an active member of this organization.',
+  RESOURCE_NOT_FOUND: 'Nothing was found. It may have been removed.',
+  ACTIVE_TRIP_ALREADY_EXISTS: 'The user already has an active trip.',
+  QUOTE_EXPIRED: 'The locked price has expired. Refresh the quote.',
+  OFFER_EXPIRED_OR_TAKEN: 'This offer is no longer available.',
+  INVALID_TRIP_TRANSITION: 'This action is not possible in the current trip state.',
+  TRIP_CANCELLATION_THRESHOLD_EXCEEDED: 'Ordinary cancellation is closed after 50% of the route. Use Force Cancel.',
+  RATING_ALREADY_SUBMITTED: 'This trip has already been rated.',
+  IDEMPOTENCY_CONFLICT: 'The request changed while it was being sent. Please try again.',
+  SHARE_LINK_REVOKED_OR_EXPIRED: 'This link was revoked or has expired.',
+  RATE_LIMIT_EXCEEDED: 'Too many attempts. Please wait a little.',
+  ROUTING_SERVICE_UNAVAILABLE: 'The service is temporarily unavailable. Try again in a minute.',
+  INTERNAL_SERVER_ERROR: 'Something went wrong on the server. Try again.',
+  NETWORK: 'No connection. Check the internet and try again.',
+  UNKNOWN: 'Unexpected server response. Try again.',
+};
+
+export const en = {
+  errors,
+  /** Уточняющие коды из fieldErrors, их нет среди основных кодов ошибок. */
+  fieldCodes: { ALREADY_MEMBER: 'This person is already a member.', DUPLICATE_TAX_ID: 'Another organization already uses this tax ID.', DUPLICATE_EMAIL: 'An employee with this email already exists.', NO_SUCH_USER: 'Nobody is registered with this number. The person needs to sign in to the Tulpar app first.', NO_APPLICATION: 'The driver has not submitted a license and a vehicle yet.', OUT_OF_RANGE: 'This value is out of the allowed range.' } as Record<string, string>,
+  noLocalServer: 'The Tulpar server at {url} is not responding. Check that it is running.',
+  brandSub: 'Admin CRM · Bishkek', role: 'Role', signOut: 'Sign Out', adminOnly: 'ADMIN ONLY', menu: 'Menu',
+  nav: {
+    dashboard: 'Operations Dashboard', drivers: 'Drivers Queue', trips: 'Live Trips Console', entrypoints: 'EntryPoints Manager',
+    organizations: 'B2B Organizations', complaints: 'Complaints', audit: 'Audit Log', settings: 'System Settings', staff: 'Staff Directory',
+  },
+  login: {
+    title: 'Tulpar Admin CRM', sub: 'Enterprise Operations Portal · Bishkek', email: 'Work Email', password: 'Password', btn: 'Sign In to Console',
+    lockTitle: 'Sign-in temporarily locked', lockDesc: 'Too many failed sign-in attempts. Please wait before retrying:', lockNoTime: 'Too many failed sign-in attempts. Please try again later.',
+    dark: 'Dark', light: 'Light', showPassword: 'Show password', hidePassword: 'Hide password', badEmail: 'Enter a valid email.', needPassword: 'Enter the password.',
+    wrongAudience: 'This account is not allowed into the CRM.', testHint: 'Test mode. Password for both: ',
+  },
+  dash: {
+    title: 'Operations Dashboard', sub: 'Trips, revenue and ETA accuracy in Bishkek', today: 'Today', d7: '7 Days', d30: '30 Days', custom: 'Dates',
+    exportCsv: 'Export CSV', exportParquet: 'Export Parquet', dataset: 'Export dataset', exported: 'File downloaded', exportHint: 'The file covers the selected period.',
+    active: 'Active Trips', activeHint: 'not finished, in this period', commission: 'Tulpar Commission', drivers: 'Online Drivers', revenue: 'Trips Total (KGS)', cancel: 'Cancellation Rate', eta: 'ETA Error',
+    chartTrips: 'Trips Volume', chartRevenue: 'Completed Trips Total (KGS)', completed: 'completed', cancelled: 'cancelled', chartEta: 'ETA Error (min)', vsPrev: 'vs prev.', now: 'right now', min: 'min',
+    hour: 'By hour', day: 'By day', hourLimit: 'By hour is available for up to 7 days', table: 'Table', chart: 'Chart', time: 'Time',
+    noData: 'No data for this period', badRange: 'The start date must not be later than the end date.', bigRange: 'Choose a period of up to 366 days.',
+  },
+  drivers: {
+    title: 'Drivers Verification Queue', sub: 'Review applications, assign WOMEN verified flag, manage status',
+    colDriver: 'Driver', colPlate: 'Plate / Class', colRating: 'Rating', colStatus: 'Status', inspect: 'Inspect', search: 'Name, phone or plate',
+    anyWomen: 'WOMEN: all', onlyWomen: 'WOMEN: yes', notWomen: 'WOMEN: no', empty: 'No drivers here', online: 'Online', offline: 'Offline',
+    approve: 'Approve Driver', reject: 'Reject', suspend: 'Suspend', womenFlag: 'WOMEN Verified Flag', womenHint: 'Allows matching with female passengers requesting WOMEN safety',
+    ledger: 'Commission', balance: 'Balance', owes: 'The driver owes Tulpar', owed: 'Tulpar owes the driver', entries: 'Recent entries', noEntries: 'No entries yet', registered: 'Registered', vehicle: 'Vehicle Specs', vehicleOk: 'Vehicle approved', vehicleNo: 'Vehicle not approved', noVehicle: 'No vehicle submitted yet',
+    cls: 'Class', rating: 'Rating', ratings: 'ratings', license: 'License', phone: 'Phone', rejection: 'Reason',
+    approveTitle: 'Approve driver', approveVehicle: 'Vehicle checked and approved', approveVehicleHint: 'Without this the driver is verified but cannot go online.', note: 'Note (optional)',
+    rejectTitle: 'Reject driver', suspendTitle: 'Suspend driver', suspendHint: 'The driver is signed out and taken offline immediately.',
+    womenOnTitle: 'Turn WOMEN flag on', womenOffTitle: 'Turn WOMEN flag off',
+    approved: 'Driver approved', rejected: 'Driver rejected', suspended: 'Driver suspended', afterSuspend: 'To bring the driver back, press Approve. If the account was also blocked, unblock it separately.', womenSaved: 'WOMEN flag updated', account: 'User account', accountHint: 'The server does not report whether an account is blocked, so both actions are always available.',
+    unsubmitted: 'The driver has not submitted an application yet, so there is nothing to approve.',
+  },
+  trips: {
+    title: 'Live Trips Console', sub: 'Monitor SINGLE rides and B2B_BATCH multi-stop deliveries', colId: 'Trip ID', colMode: 'Mode', colRoute: 'Route', colClass: 'Class',
+    colProgress: 'Status', colAmount: 'Amount', search: 'ID, phone, pickup address', empty: 'No trips found', allStatuses: 'All statuses', from: 'From', to: 'To',
+    forceCancel: 'Force Cancel', forceHint: 'Available even at ≥ 50% progress. Mandatory reason (min 10 chars).', finished: 'The trip has already finished, it cannot be cancelled.',
+    timeline: 'Event Timeline', payment: 'Payment Info', method: 'Method', amount: 'Amount', payStatus: 'Payment status', paidAt: 'Paid at', barrier: 'Barrier Code',
+    people: 'Participants', commuter: 'Passenger', driver: 'Driver', noDriver: 'Not assigned', org: 'Organization', stops: 'Stops', ratings: 'Ratings', complaints: 'Complaints',
+    none: 'None yet', cancelled: 'Trip cancelled', stopsCount: 'stops', created: 'Created', fare: 'Fare', distance: 'Distance', toDriver: 'Passenger to driver', toCommuter: 'Driver to passenger', openDriver: 'Open driver card',
+    /** Подписи событий сервера. Смена статуса, которой здесь нет, показывается самим статусом. */
+    events: { TRIP_CREATED: 'Order created', OFFER_ISSUED: 'Offered to a driver', OFFER_DECLINED: 'Driver declined the offer', OFFER_EXPIRED: 'Driver did not answer in time', STOP_COMPLETED: 'Stop completed', TRIP_CANCELLED: 'Cancelled', FORCE_CANCELLED: 'Force cancelled by staff' } as Record<string, string>,
+  },
+  ep: {
+    title: 'EntryPoints / Micro-Addresses', sub: 'Manage residential gate coordinates & barrier codes across Bishkek', search: 'Search by name or address',
+    mapHint: 'Click the map to move the EntryPoint pin', nameEn: 'Name (EN)', nameKy: 'Name (KY)', address: 'Street Address', code: 'Barrier Code', notesEn: 'Driver Notes (EN)', notesKy: 'Driver Notes (KY)',
+    lat: 'Latitude', lng: 'Longitude', save: 'Save EntryPoint', create: 'New EntryPoint', del: 'Delete', delTitle: 'Delete this EntryPoint?', delDesc: 'Passengers and drivers will no longer see it. This cannot be undone.',
+    saved: 'EntryPoint saved', created: 'EntryPoint created', deleted: 'EntryPoint deleted', empty: 'No entry points',
+    schematic: 'Schematic map, approximate', discard: 'Unsaved changes will be lost. Continue?', nothing: 'Nothing has changed.',
+  },
+  orgs: {
+    title: 'B2B Organizations', sub: 'Corporate accounts with auto-locked ORGANIZATION_INVOICE billing', colId: 'Org ID', colName: 'Name', colTax: 'Tax ID', colEmail: 'Billing Email', active: 'ACTIVE', inactive: 'DISABLED',
+    manage: 'Manage', create: 'New Organization', edit: 'Edit', phone: 'Contact phone (optional)', taxOptional: 'Tax ID (optional)', taxFixed: 'The tax ID is set once, when the organization is created.', badPhone: 'Enter a Kyrgyz number, for example +996 312 90 01 00.', phoneKeep: 'The number can be changed but not removed.', disable: 'Disable', enable: 'Enable', disableTitle: 'Disable organization?', enableTitle: 'Enable organization?', disableDesc: 'The organization stays in the list with the DISABLED status. You can enable it again.', enableDesc: 'The organization becomes ACTIVE again.', since: 'Created', name: 'Organization name', empty: 'No organizations found', search: 'Name, tax ID or email',
+    members: 'Members', invoices: 'Invoices', add: 'Add', addMember: 'Add Member by Phone', remove: 'Remove', removeTitle: 'Remove member?', removeDesc: 'The person will no longer be able to order B2B trips for this organization.',
+    noMembers: 'No members yet', noInvoices: 'No invoices yet', period: 'Period', trips: 'Trips', total: 'Total', saved: 'Organization saved', memberAdded: 'Member added', memberRemoved: 'Member removed',
+  },
+  complaints: {
+    title: 'Complaints & Disputes', sub: 'Investigate reports and enforce safety blocks', colTrip: 'Trip', colCategory: 'Category', colDate: 'Date', review: 'Review', empty: 'No complaints here',
+    reporter: 'Reporter', against: 'Against', note: 'Resolution note', noteHint: 'Required for any status change.', take: 'Take in review', resolve: 'Mark Resolved', dismiss: 'Dismiss', reopen: 'Return to review',
+    saved: 'Complaint updated', openTrip: 'Open trip', byId: 'Block by user ID', description: 'Description', missing: 'Not specified', updatedAt: 'Updated', closedBy: 'Handled by', openDriver: 'Open driver card',
+  },
+  block: {
+    block: 'Block User', unblock: 'Unblock', blockTitle: 'Block user', unblockTitle: 'Unblock user', blocked: 'User blocked', unblocked: 'User unblocked', userId: 'User ID (UUID)', badId: 'Enter a full user ID (UUID).',
+    desc: 'Blocks or unblocks an account when you know the user ID. The ID is shown in driver, trip, complaint and member cards.', copy: 'Copy ID', copied: 'ID copied',
+  },
+  audit: {
+    title: 'Immutable Audit Log', sub: 'Chronological record of all admin & manager actions', colActor: 'Actor', colAction: 'Action', colTarget: 'Target', colTime: 'Timestamp', actorId: 'Actor ID', action: 'Action', targetType: 'Target type',
+    empty: 'No records found', reason: 'Reason', details: 'Details', allActions: 'All actions', allTargets: 'All target types', allStaff: 'All employees',
+  },
+  settings: {
+    title: 'System Settings', sub: 'Global marketplace parameters', commission: 'Default Commission (%)', dispatch: 'Dispatch Timeout (sec)', quoteTtl: 'Locked Quote TTL (sec)', prefixes: 'Allowed KG Phone Prefixes',
+    save: 'Save System Settings', saved: 'System settings saved', addPrefix: 'Add code, e.g. 755', add: 'Add', badPrefix: 'Each code is 3 digits.', dupPrefix: 'This code is already in the list.', restore: 'Restore default list', noPrefixes: 'Keep at least one code.',
+    range: 'From {a} to {b}, up to 2 decimals.', rangeInt: 'A whole number from {a} to {b}.', reset: 'Undo changes', confirmTitle: 'Save new settings?', confirmDesc: 'They apply to the whole service.', codes: 'codes',
+  },
+  staff: {
+    title: 'Staff Directory', sub: 'Manage ADMIN and MANAGER portal access', create: 'Create Manager / Admin', colName: 'Name / Email', colRole: 'Role', colCreated: 'Created', you: 'You', self: 'You cannot suspend your own account.',
+    suspend: 'Suspend', activate: 'Activate', suspendTitle: 'Suspend this employee?', activateTitle: 'Activate this employee?', suspendDesc: 'They will lose access to the CRM.', activateDesc: 'They will be able to sign in again.',
+    fullName: 'Full name', email: 'Email', password: 'Temporary password', generate: 'Generate', created: 'Employee created', updated: 'Status updated', empty: 'No employees yet', createBtn: 'Create',
+    passwordRule: '8 to 128 characters.', passwordHint: 'Give it to the employee in person. It is not shown again.',
+  },
+  forbidden: { title: 'No access (403)', desc: 'This section is available only to the ADMIN role.', back: 'To the dashboard' },
+  notFound: { title: 'Page not found', desc: 'Check the address or go back to the dashboard.' },
+  common: {
+    reason: 'Mandatory Reason', minChars: 'min {n} chars', confirm: 'Confirm', cancel: 'Cancel', search: 'Search...', all: 'All', status: 'Status', actions: 'Actions', close: 'Close', retry: 'Retry', retryIn: 'Retry in', loading: 'Loading...',
+    loadMore: 'Load more', refresh: 'Refresh', language: 'Language', theme: 'Theme', requestId: 'Request ID', required: 'Required field.', length: 'From {a} to {b} characters.', reasonShort: 'Reason', save: 'Save', reset: 'Reset filters', emptyHint: 'Try changing the filters.', raw: 'Server response', updated: 'Updated', from: 'From', to: 'To', remove: 'Remove',
+    boundaryTitle: 'The page failed to display', boundaryDesc: 'The server may have sent data in an unexpected form. Reload the page.', reload: 'Reload',
+  },
+  test: {
+    title: 'Test mode', desc: 'There is no real server here. All data is made up and stays in this browser.', offline: 'No internet', slow: 'Slow server (3 s)', empty: 'Empty lists', error: 'Next request fails with', none: 'No error',
+    expire: 'Expire access token', expired: 'Access token expired', revoke: 'End my session', reset: 'Reset test data', unlock: 'Clear sign-in lock', unlocked: 'Lock cleared',
+  },
+};
+export type Dict = typeof en;
