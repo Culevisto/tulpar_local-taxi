@@ -1,0 +1,67 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Цвета из макета, без изменений */
+:root {
+  --bg-canvas: #F8FAFC; --bg-surface: #FFFFFF; --bg-elevated: #F1F5F9; --border-col: #E2E8F0;
+  --text-primary: #0F172A; --text-secondary: #475569;
+  --brand-teal: #0D9488; --accent-blue: #2563EB; --women-pink: #DB2777;
+  --color-success: #16A34A; --color-warning: #D97706; --color-danger: #DC2626;
+  --map-bg: #EAF0F6; --map-road: #FFFFFF; --map-road-minor: #DCE4EE; --map-park: #D6EADF; --map-block: #E1E8F0; --map-label: #475569; --map-water: #C3DBF0;
+}
+html.dark {
+  color-scheme: dark;
+  --bg-canvas: #0B0F17; --bg-surface: #131A26; --bg-elevated: #1C2636; --border-col: #263348;
+  --text-primary: #F8FAFC; --text-secondary: #94A3B8;
+  --brand-teal: #14B8A6; --accent-blue: #3B82F6; --women-pink: #F472B6;
+  --color-success: #22C55E; --color-warning: #F59E0B; --color-danger: #EF4444;
+  --map-bg: #0D131E; --map-road: #1F2A3C; --map-road-minor: #151E2E; --map-park: #112622; --map-block: #111824; --map-label: #64748B; --map-water: #0F2436;
+}
+body { background-color: var(--bg-canvas); color: var(--text-primary); margin: 0; transition: background-color .2s ease, color .2s ease; }
+
+@layer components {
+  .tabular-mono { @apply font-mono; font-variant-numeric: tabular-nums; }
+  .field { @apply w-full rounded-btn bg-elevated border border-bordercol text-xs font-medium focus:outline-none focus:border-brand transition-colors placeholder:text-muted; }
+  .field[aria-invalid='true'] { @apply border-danger; }
+  .btn-primary { @apply rounded-btn bg-brand hover:opacity-95 text-white font-semibold transition-opacity flex items-center justify-center gap-2 disabled:bg-bordercol disabled:text-muted disabled:cursor-not-allowed disabled:shadow-none; }
+  .btn-ghost { @apply rounded-btn bg-elevated border border-bordercol text-xs font-semibold flex items-center justify-center gap-1.5 hover:border-brand transition-colors disabled:opacity-60 disabled:cursor-not-allowed; }
+  .btn-danger { @apply rounded-btn border border-danger/40 text-danger hover:bg-danger/10 text-xs font-bold flex items-center justify-center gap-2 transition-colors disabled:opacity-60; }
+  .label { @apply block text-xs font-semibold text-muted mb-1.5; }
+  .panel { @apply relative z-20 m-3 sm:m-4 mt-[42vh] sm:mt-4 sm:w-[400px] sm:max-h-[calc(100vh-5.5rem)] sm:overflow-y-auto bg-surface/95 backdrop-blur-md border border-bordercol rounded-card shadow-2xl p-4 space-y-4; }
+}
+:focus-visible { outline: 2px solid var(--brand-teal); outline-offset: 2px; }
+
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border-col); border-radius: 9999px; }
+
+@keyframes pulseRing { 0% { transform: scale(.8); opacity: .9; } 100% { transform: scale(2.1); opacity: 0; } }
+.pulse-ring { animation: pulseRing 2s cubic-bezier(.215,.61,.355,1) infinite; transform-origin: center; transform-box: fill-box; }
+@media (prefers-reduced-motion: reduce) { *, *::before { animation: none !important; transition: none !important; } }
+
+/* Карта */
+#root .leaflet-container { background: var(--map-bg); font-family: inherit; width: 100%; height: 100%; }
+#root .picking .leaflet-container { cursor: crosshair; }
+.map-road { stroke: var(--map-road); } .map-road-minor { stroke: var(--map-road-minor); }
+.map-green { fill: var(--map-park); } .map-water { fill: var(--map-water); }
+.map-route { stroke: var(--brand-teal); } .map-route-case { stroke: var(--bg-surface); }
+.map-label span { position: absolute; transform: translate(-50%, -50%); color: var(--map-label); font-size: 11px; font-weight: 600; white-space: nowrap; pointer-events: none; text-shadow: 0 0 3px var(--map-bg), 0 0 3px var(--map-bg), 0 0 3px var(--map-bg); }
+.map-pin { position: relative; width: 0; height: 0; }
+.map-pin i { position: absolute; left: -8px; top: -8px; width: 16px; height: 16px; border-radius: 99px; background: var(--accent-blue); border: 2.5px solid #fff; }
+.map-pin i.ring { border: 0; opacity: .28; left: -12px; top: -12px; width: 24px; height: 24px; }
+.map-pin.end i { background: var(--brand-teal); }
+.map-pin span { position: absolute; left: 12px; bottom: 8px; padding: 4px 10px; border-radius: 99px; background: var(--bg-surface); border: 1px solid var(--border-col); color: var(--text-primary); font-size: 11px; font-weight: 600; white-space: nowrap; display: flex; gap: 6px; }
+.map-pin em { font-style: normal; max-width: 200px; overflow: hidden; text-overflow: ellipsis; }
+.map-pin b { color: var(--accent-blue); font-family: "JetBrains Mono Variable", monospace; }
+.map-car { transition: transform 1s linear; }
+.map-car i { position: absolute; left: -14px; top: -14px; width: 28px; height: 28px; border-radius: 99px; background: var(--brand-teal); border: 2.5px solid #fff; display: grid; place-items: center; }
+.map-car i.ring { border: 0; opacity: .22; left: -18px; top: -18px; width: 36px; height: 36px; }
+#root .leaflet-control-attribution { background: color-mix(in srgb, var(--bg-surface) 80%, transparent); color: var(--text-secondary); font-size: 10px; }
+#root .leaflet-control-attribution a { color: inherit; }
+#root .leaflet-bar a, #root .leaflet-bar a:hover { background: var(--bg-surface); color: var(--text-primary); border-color: var(--border-col); }
+#root .leaflet-bar { border: 1px solid var(--border-col); border-radius: 10px; overflow: hidden; }
+.leaflet-top, .leaflet-bottom { z-index: 10; }
+.zooming .map-car { transition: none; }
+/* На телефоне панель закрывает низ карты: поднимаем подпись, она обязана быть видна. */
+@media (max-width: 639px) { #root .with-panel .leaflet-bottom { bottom: 4vh; } .leaflet-control-zoom { display: none; } .panel { margin-bottom: 4.5rem; } }
