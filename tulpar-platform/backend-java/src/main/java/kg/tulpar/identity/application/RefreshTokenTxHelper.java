@@ -1,5 +1,7 @@
 package kg.tulpar.identity.application;
 
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import kg.tulpar.common.domain.TimeProvider;
 import kg.tulpar.common.domain.enums.UserRole;
 import kg.tulpar.common.infrastructure.TulparProperties;
@@ -10,6 +12,7 @@ import kg.tulpar.identity.infrastructure.security.JwtTokenService;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.UUID;
@@ -37,6 +40,8 @@ public class RefreshTokenTxHelper {
     private final JwtTokenService jwtTokenService;
     private final TimeProvider timeProvider;
     private final long refreshTokenTtlDays;
+    private final long refreshGraceSeconds;
+    private final Cache<String, RefreshTokenService.RotatedSubject> rotationGraceCache;
 
     public RefreshTokenTxHelper(
             RefreshTokenJpaRepository refreshTokenRepo,
@@ -52,11 +57,18 @@ public class RefreshTokenTxHelper {
         this.refreshTokenTtlDays = properties.security().refreshTokenTtlDays() > 0
                 ? properties.security().refreshTokenTtlDays()
                 : 30L;
+        this.refreshGraceSeconds = Math.max(0L, properties.security().refreshTokenGraceSeconds());
+        this.rotationGraceCache = Caffeine.newBuilder()
+                .expireAfterWrite(Duration.ofSeconds(Math.max(1L, this.refreshGraceSeconds)))
+                .maximumSize(10_000)
+                .build();
     }
 
     /**
      * Atomically locks the refresh token row with FOR UPDATE and performs either family revocation (on reuse)
      * or rotation in a single transaction, eliminating nested REQUIRES_NEW connection pool exhaustion.
+     * Within the configured grace window after a normal rotation, replaying the just-rotated token returns
+     * the exact same minted child pair (preventing accidental logout on rapid double page reloads).
      */
     @Transactional
     public RotateDecision lockAndRotate(
@@ -76,6 +88,16 @@ public class RefreshTokenTxHelper {
             return new RotateDecision(RotateOutcome.AUDIENCE_MISMATCH, null);
         }
         if (existing.isRevoked()) {
+            if (isWithinGraceWindow(existing, now)) {
+                RefreshTokenService.RotatedSubject cached = rotationGraceCache.getIfPresent(hash);
+                boolean childActive = existing.getReplacedById() != null
+                        && refreshTokenRepo.findById(existing.getReplacedById())
+                        .map(child -> !child.isRevoked() && !child.isExpired(now))
+                        .orElse(false);
+                if (cached != null && childActive) {
+                    return new RotateDecision(RotateOutcome.ROTATED, cached);
+                }
+            }
             refreshTokenRepo.revokeFamily(existing.getFamilyId(), now);
             return new RotateDecision(RotateOutcome.REUSED, null);
         }
@@ -100,12 +122,21 @@ public class RefreshTokenTxHelper {
 
         JwtTokenService.IssuedAccessToken access = jwtTokenService.issueAccessToken(
                 existing.getSubjectId(), role, audience);
-        return new RotateDecision(
-                RotateOutcome.ROTATED,
-                new RefreshTokenService.RotatedSubject(
-                        existing.getSubjectId(),
-                        new RefreshTokenService.TokenPair(access.token(), access.expiresAt(), newRawRefresh, newRefreshExpiry)
-                )
+        RefreshTokenService.RotatedSubject rotated = new RefreshTokenService.RotatedSubject(
+                existing.getSubjectId(),
+                new RefreshTokenService.TokenPair(access.token(), access.expiresAt(), newRawRefresh, newRefreshExpiry)
         );
+        if (refreshGraceSeconds > 0L) {
+            rotationGraceCache.put(hash, rotated);
+        }
+        return new RotateDecision(RotateOutcome.ROTATED, rotated);
+    }
+
+    private boolean isWithinGraceWindow(RefreshTokenEntity existing, Instant now) {
+        if (refreshGraceSeconds <= 0L || existing.getReplacedById() == null || existing.getRevokedAt() == null) {
+            return false;
+        }
+        long elapsedMs = Duration.between(existing.getRevokedAt(), now).toMillis();
+        return elapsedMs >= 0 && elapsedMs <= refreshGraceSeconds * 1000L;
     }
 }

@@ -52,7 +52,7 @@ class StompAuthChannelInterceptorTest {
                 "https://tulpar.kg/track",
                 new TulparProperties.SecurityProperties(
                         "stomp-test-jwt-secret-key-at-least-32-chars-long",
-                        "", "", 900, 30, "pepper", List.of(), List.of()),
+                        "", "", 900, 30, 15, "pepper", List.of(), List.of()),
                 new TulparProperties.SmsProperties("logging"),
                 new TulparProperties.GeoProperties("", "TulparTest")
         );

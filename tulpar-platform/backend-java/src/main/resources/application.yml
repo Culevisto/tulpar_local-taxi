@@ -56,6 +56,7 @@ tulpar:
     jwt-public-key-pem: ${JWT_PUBLIC_KEY_PEM:}
     access-token-ttl-seconds: 900
     refresh-token-ttl-days: 30
+    refresh-token-grace-seconds: ${TULPAR_REFRESH_GRACE_SECONDS:15}
     otp-pepper: ${TULPAR_OTP_PEPPER:dev-only-otp-hmac-pepper-change-in-prod-2026}
     client-cors-origins: ${TULPAR_CLIENT_CORS_ORIGINS:http://localhost:5173,http://localhost:3000}
     crm-cors-origins: ${TULPAR_CRM_CORS_ORIGINS:http://localhost:5174,http://localhost:3001}

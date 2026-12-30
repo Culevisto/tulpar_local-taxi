@@ -26,7 +26,7 @@ class JwtTokenServiceTest {
                 "https://tulpar.kg/track",
                 new TulparProperties.SecurityProperties(
                         "test-jwt-secret-key-at-least-32-bytes-long",
-                        "", "", 900, 30, "test-pepper", List.of(), List.of()
+                        "", "", 900, 30, 15, "test-pepper", List.of(), List.of()
                 ),
                 new TulparProperties.SmsProperties("logging"),
                 new TulparProperties.GeoProperties("", "TestAgent")

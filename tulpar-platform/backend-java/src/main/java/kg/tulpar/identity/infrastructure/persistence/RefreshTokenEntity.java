@@ -93,6 +93,10 @@ public class RefreshTokenEntity {
         return revokedAt;
     }
 
+    public UUID getReplacedById() {
+        return replacedById;
+    }
+
     public boolean isRevoked() {
         return revokedAt != null;
     }
