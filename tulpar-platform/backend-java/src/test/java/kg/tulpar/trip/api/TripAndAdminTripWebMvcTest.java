@@ -136,7 +136,8 @@ class TripAndAdminTripWebMvcTest {
                 TrafficSource.TOMTOM_LIVE, "poly", List.of(),
                 new TripModels.CommuterSummaryView(commuterId, "Aibek", 4.9, null),
                 null, null, null, false,
-                new TripModels.TripTimestampsView(Instant.now(), null, null, null, null, null));
+                new TripModels.TripTimestampsView(Instant.now(), null, null, null, null, null),
+                "Gate 2", null, null, null, null);
 
         String idempKey = UUID.randomUUID().toString();
         when(creationService.createTrip(eq(commuterId), eq(quoteId), eq(PaymentMethod.MOCK_QR), eq("Gate 2"), eq(idempKey)))

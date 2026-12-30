@@ -29,8 +29,9 @@ public interface AnalyticsQueryPort {
             double completionRatePercent,
             long grossMerchandiseValueMinorUnits,
             long platformCommissionMinorUnits,
-            double averageEtaErrorSeconds,
+            Double averageEtaErrorSeconds,
             long activeDriversOnlineNow,
+            long activeTripsNow,
             String currency
     ) {
     }

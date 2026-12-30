@@ -19,6 +19,7 @@ public class ShareTripJdbcRepository {
             UUID id,
             UUID tripId,
             String tokenHash,
+            String tokenEncrypted,
             Instant expiresAt,
             Instant revokedAt,
             Instant createdAt
@@ -44,14 +45,17 @@ public class ShareTripJdbcRepository {
     }
 
     @Transactional
-    public void insertToken(UUID id, UUID tripId, String tokenHash, Instant expiresAt, Instant createdAt) {
+    public void insertToken(
+            UUID id, UUID tripId, String tokenHash, String tokenEncrypted, Instant expiresAt, Instant createdAt
+    ) {
         jdbcClient.sql("""
-                INSERT INTO trip_share_tokens (id, trip_id, token_hash, expires_at, created_at)
-                VALUES (:id, :tripId, :hash, :expiresAt, :createdAt)
+                INSERT INTO trip_share_tokens (id, trip_id, token_hash, token_encrypted, expires_at, created_at)
+                VALUES (:id, :tripId, :hash, :tokenEncrypted, :expiresAt, :createdAt)
                 """)
                 .param("id", id)
                 .param("tripId", tripId)
                 .param("hash", tokenHash)
+                .param("tokenEncrypted", tokenEncrypted)
                 .param("expiresAt", Timestamp.from(expiresAt))
                 .param("createdAt", Timestamp.from(createdAt))
                 .update();
@@ -61,7 +65,7 @@ public class ShareTripJdbcRepository {
     public Optional<ShareTokenRow> findByRawToken(String rawToken) {
         String hash = sha256Hex(rawToken);
         return jdbcClient.sql("""
-                SELECT id, trip_id, token_hash, expires_at, revoked_at, created_at
+                SELECT id, trip_id, token_hash, token_encrypted, expires_at, revoked_at, created_at
                 FROM trip_share_tokens
                 WHERE token_hash = :hash
                 """)
@@ -73,7 +77,7 @@ public class ShareTripJdbcRepository {
     @Transactional(readOnly = true)
     public Optional<ShareTokenRow> findLatestActiveByTripId(UUID tripId, Instant now) {
         return jdbcClient.sql("""
-                SELECT id, trip_id, token_hash, expires_at, revoked_at, created_at
+                SELECT id, trip_id, token_hash, token_encrypted, expires_at, revoked_at, created_at
                 FROM trip_share_tokens
                 WHERE trip_id = :tripId AND revoked_at IS NULL AND expires_at > :now
                 ORDER BY created_at DESC
@@ -103,6 +107,7 @@ public class ShareTripJdbcRepository {
                 rs.getObject("id", UUID.class),
                 rs.getObject("trip_id", UUID.class),
                 rs.getString("token_hash"),
+                rs.getString("token_encrypted"),
                 rs.getTimestamp("expires_at").toInstant(),
                 revoked != null ? revoked.toInstant() : null,
                 rs.getTimestamp("created_at").toInstant()

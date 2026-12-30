@@ -2,9 +2,12 @@ package kg.tulpar.admin.application;
 
 import kg.tulpar.admin.domain.AuditContext;
 import kg.tulpar.admin.domain.AuditedAction;
+import kg.tulpar.common.api.CursorPage;
 import kg.tulpar.common.domain.ErrorCode;
 import kg.tulpar.common.domain.TulparException;
 import kg.tulpar.common.domain.enums.AccountStatus;
+import kg.tulpar.common.domain.enums.UserRole;
+import kg.tulpar.identity.domain.AdminUserQueryPort;
 import kg.tulpar.identity.domain.AuthTokenRevocationPort;
 import kg.tulpar.identity.domain.UserModerationPort;
 import org.springframework.stereotype.Service;
@@ -17,13 +20,27 @@ public class UserModerationService {
 
     private final UserModerationPort userModerationPort;
     private final AuthTokenRevocationPort tokenRevocationPort;
+    private final AdminUserQueryPort adminUserQueryPort;
 
     public UserModerationService(
             UserModerationPort userModerationPort,
-            AuthTokenRevocationPort tokenRevocationPort
+            AuthTokenRevocationPort tokenRevocationPort,
+            AdminUserQueryPort adminUserQueryPort
     ) {
         this.userModerationPort = userModerationPort;
         this.tokenRevocationPort = tokenRevocationPort;
+        this.adminUserQueryPort = adminUserQueryPort;
+    }
+
+    @Transactional(readOnly = true)
+    public CursorPage<AdminUserQueryPort.AdminUserSummary> listUsers(
+            UserRole role,
+            AccountStatus status,
+            String search,
+            String cursor,
+            Integer limit
+    ) {
+        return adminUserQueryPort.listUsers(role, status, search, cursor, limit);
     }
 
     @Transactional

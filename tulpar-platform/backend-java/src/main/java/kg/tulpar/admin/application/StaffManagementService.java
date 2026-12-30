@@ -70,20 +70,30 @@ public class StaffManagementService {
         }
         String normalizedEmail = email.trim().toLowerCase();
         if (staffRepo.findByEmailIgnoreCase(normalizedEmail).isPresent()) {
-            throw new TulparException(ErrorCode.VALIDATION_ERROR, "Staff account with this email already exists.");
+            throw new TulparException(
+                    ErrorCode.VALIDATION_ERROR,
+                    "Staff account with this email already exists.",
+                    List.of(new FieldValidationError("email", "DUPLICATE_EMAIL", "Staff email is already registered"))
+            );
         }
         Instant now = timeProvider.now();
         StaffUserEntity saved;
         try {
-            saved = staffRepo.saveAndFlush(new StaffUserEntity(
+            StaffUserEntity entity = new StaffUserEntity(
                     normalizedEmail,
                     passwordEncoder.encode(temporaryPassword),
                     fullName.trim(),
                     role,
                     now
-            ));
+            );
+            entity.markMustChangePassword();
+            saved = staffRepo.saveAndFlush(entity);
         } catch (DataIntegrityViolationException ex) {
-            throw new TulparException(ErrorCode.VALIDATION_ERROR, "Staff account with this email already exists.");
+            throw new TulparException(
+                    ErrorCode.VALIDATION_ERROR,
+                    "Staff account with this email already exists.",
+                    List.of(new FieldValidationError("email", "DUPLICATE_EMAIL", "Staff email is already registered"))
+            );
         }
         AuditContext.set(saved.getId(), "Created staff account " + saved.getRole(), null);
         return new StaffSummary(saved.getId(), saved.getEmail(), saved.getFullName(), saved.getRole(), saved.getStatus(), saved.getCreatedAt());

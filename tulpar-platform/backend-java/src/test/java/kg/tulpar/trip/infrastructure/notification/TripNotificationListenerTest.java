@@ -68,7 +68,7 @@ class TripNotificationListenerTest {
         listener.onDispatchOfferIssued(new TripDomainEvents.DispatchOfferIssuedEvent(
                 offerId, tripId, driverId, OrderType.SINGLE, CarClass.COMFORT, false,
                 27500L, "KGS", 500, 120, 7800, "Asanbay Gate 2", "#7890",
-                42.81842, 74.62891, 2, NOW.plusSeconds(20)
+                42.81842, 74.62891, "Chuy 148", 2, NOW.plusSeconds(20)
         ));
         verify(notificationPort).notifyUser(
                 eq(driverId),

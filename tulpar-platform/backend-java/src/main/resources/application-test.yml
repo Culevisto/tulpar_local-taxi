@@ -3,3 +3,7 @@ springdoc:
     enabled: true
   swagger-ui:
     enabled: false
+
+tulpar:
+  security:
+    refresh-token-grace-seconds: 0

@@ -161,6 +161,21 @@ public class DispatchOfferJdbcRepository {
                 .list();
     }
 
+    @Transactional(readOnly = true)
+    public Optional<OfferRow> findActivePendingOfferForDriver(UUID driverId, Instant now) {
+        return jdbcClient.sql("""
+                SELECT id, trip_id, driver_id, sequence_no, status, expires_at, responded_at, created_at
+                FROM dispatch_offers
+                WHERE driver_id = :driverId AND status = 'PENDING' AND expires_at > :now
+                ORDER BY created_at DESC
+                LIMIT 1
+                """)
+                .param("driverId", driverId)
+                .param("now", Timestamp.from(now))
+                .query((rs, rowNum) -> mapOffer(rs))
+                .optional();
+    }
+
     @Transactional
     public void updateOfferStatus(UUID offerId, String status, Instant now) {
         jdbcClient.sql("""

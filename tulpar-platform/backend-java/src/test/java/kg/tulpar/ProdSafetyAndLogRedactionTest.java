@@ -158,7 +158,7 @@ class ProdSafetyAndLogRedactionTest {
         var props = new TulparProperties(
                 "http://localhost:8000", "https://tulpar.kg/track",
                 new TulparProperties.SecurityProperties(
-                        JwtTokenService.DEV_FALLBACK_JWT_SECRET, "", "", 900, 30,
+                        JwtTokenService.DEV_FALLBACK_JWT_SECRET, "", "", 900, 30, 15,
                         OtpHasher.DEV_FALLBACK_PEPPER, List.of("https://tulpar.kg"), List.of("https://crm.tulpar.kg")),
                 new TulparProperties.SmsProperties("http"),
                 new TulparProperties.GeoProperties("", "Tulpar")

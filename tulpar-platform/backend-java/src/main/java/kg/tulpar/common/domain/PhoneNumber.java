@@ -28,8 +28,12 @@ public record PhoneNumber(String e164) {
     }
 
     public static PhoneNumber normalize(String rawInput) {
+        return normalize(rawInput, "phone");
+    }
+
+    public static PhoneNumber normalize(String rawInput, String fieldName) {
         if (rawInput == null || rawInput.isBlank()) {
-            throw invalidPhoneException();
+            throw invalidPhoneException(fieldName);
         }
         String stripped = rawInput.replaceAll("[\\s\\-()]", "");
         String candidate;
@@ -40,7 +44,10 @@ public record PhoneNumber(String e164) {
         } else if (stripped.startsWith("0") && stripped.length() == 10) {
             candidate = "+996" + stripped.substring(1);
         } else {
-            throw invalidPhoneException();
+            throw invalidPhoneException(fieldName);
+        }
+        if (!E164_PATTERN.matcher(candidate).matches()) {
+            throw invalidPhoneException(fieldName);
         }
         return new PhoneNumber(candidate);
     }
@@ -50,11 +57,15 @@ public record PhoneNumber(String e164) {
     }
 
     private static TulparException invalidPhoneException() {
+        return invalidPhoneException("phone");
+    }
+
+    private static TulparException invalidPhoneException(String fieldName) {
         return new TulparException(
                 ErrorCode.INVALID_KG_PHONE,
                 "Phone number must be a valid Kyrgyz mobile number.",
                 List.of(new FieldValidationError(
-                        "phone",
+                        fieldName,
                         ErrorCode.INVALID_KG_PHONE.name(),
                         "Phone number must be a valid Kyrgyz mobile number."
                 ))

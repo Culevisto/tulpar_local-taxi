@@ -57,7 +57,9 @@ import kg.tulpar.rating.api.RatingController;
 import kg.tulpar.rating.application.RatingAndComplaintService;
 import kg.tulpar.sharing.api.ShareTripController;
 import kg.tulpar.sharing.application.ShareTripService;
+import kg.tulpar.trip.api.DriverOfferController;
 import kg.tulpar.trip.api.TripController;
+import kg.tulpar.trip.application.ActiveOfferQueryService;
 import kg.tulpar.trip.application.DispatchOfferResponseService;
 import kg.tulpar.trip.application.TripCancellationService;
 import kg.tulpar.trip.application.TripCreationService;
@@ -101,6 +103,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         GeoController.class,
         PricingController.class,
         TripController.class,
+        DriverOfferController.class,
         PaymentController.class,
         DriverLedgerController.class,
         RatingController.class,
@@ -193,6 +196,7 @@ class OpenApiContractGenerationTest {
     @MockitoBean private DispatchOfferResponseService dispatchOfferResponseService;
     @MockitoBean private AdminTripCommandService adminTripCommandService;
     @MockitoBean private AdminTripQueryService adminTripQueryService;
+    @MockitoBean private ActiveOfferQueryService activeOfferQueryService;
     @MockitoBean private QrPaymentService qrPaymentService;
     @MockitoBean private CashPaymentService cashPaymentService;
     @MockitoBean private DriverLedgerQueryService driverLedgerQueryService;
@@ -234,6 +238,7 @@ class OpenApiContractGenerationTest {
         assertThat(paths.has("/api/v1/drivers/me")).isTrue();
         assertThat(paths.has("/api/v1/drivers/me/profile")).isTrue();
         assertThat(paths.has("/api/v1/drivers/me/availability")).isTrue();
+        assertThat(paths.has("/api/v1/drivers/me/offer")).isTrue();
         assertThat(paths.has("/api/v1/drivers/me/ledger")).isTrue();
         assertThat(paths.has("/api/v1/trips/{tripId}/payment/qr-intent")).isTrue();
         assertThat(paths.has("/api/v1/payments/{paymentId}/mock-confirm")).isTrue();
@@ -243,7 +248,9 @@ class OpenApiContractGenerationTest {
         assertThat(paths.has("/api/v1/trips/{tripId}/share")).isTrue();
         assertThat(paths.has("/api/v1/trips/track/{token}")).isTrue();
         assertThat(paths.has("/api/v1/admin/auth/login")).isTrue();
+        assertThat(paths.has("/api/v1/admin/auth/change-password")).isTrue();
         assertThat(paths.has("/api/v1/admin/drivers")).isTrue();
+        assertThat(paths.has("/api/v1/admin/users")).isTrue();
         assertThat(paths.has("/api/v1/admin/trips/{tripId}/force-cancel")).isTrue();
         assertThat(paths.has("/api/v1/admin/organizations")).isTrue();
         assertThat(paths.has("/api/v1/admin/entry-points")).isTrue();

@@ -18,6 +18,7 @@ public record TulparProperties(
             String jwtPublicKeyPem,
             long accessTokenTtlSeconds,
             long refreshTokenTtlDays,
+            long refreshTokenGraceSeconds,
             String otpPepper,
             List<String> clientCorsOrigins,
             List<String> crmCorsOrigins

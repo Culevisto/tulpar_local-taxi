@@ -3,8 +3,11 @@ package kg.tulpar.trip.application;
 import kg.tulpar.common.domain.RouteMetrics;
 import kg.tulpar.common.domain.enums.PaymentStatus;
 import kg.tulpar.driver.domain.DriverDispatchQueryPort;
+import kg.tulpar.geo.domain.EntryPointQueryPort;
 import kg.tulpar.identity.domain.UserQueryPort;
 import kg.tulpar.organization.domain.OrganizationQueryPort;
+import kg.tulpar.pricing.domain.PricingEngineClientPort;
+import kg.tulpar.pricing.domain.PricingQuotePort;
 import kg.tulpar.trip.domain.TripModels;
 import kg.tulpar.trip.domain.TripPaymentSnapshotPort;
 import kg.tulpar.trip.domain.TripRatingSnapshotPort;
@@ -12,11 +15,15 @@ import kg.tulpar.trip.domain.TripShareSnapshotPort;
 import kg.tulpar.trip.domain.TripStateMachine;
 import kg.tulpar.trip.infrastructure.persistence.TripJdbcRepository;
 import kg.tulpar.trip.infrastructure.persistence.TripStopJdbcRepository;
+import kg.tulpar.trip.infrastructure.persistence.TripTelemetryJdbcRepository;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Component
 public class TripAssembler {
@@ -27,6 +34,9 @@ public class TripAssembler {
     private final TripPaymentSnapshotPort paymentSnapshotPort;
     private final TripShareSnapshotPort shareSnapshotPort;
     private final TripRatingSnapshotPort ratingSnapshotPort;
+    private final TripTelemetryJdbcRepository telemetryRepo;
+    private final PricingQuotePort pricingQuotePort;
+    private final EntryPointQueryPort entryPointPort;
 
     public TripAssembler(
             UserQueryPort userQueryPort,
@@ -34,7 +44,10 @@ public class TripAssembler {
             OrganizationQueryPort organizationQueryPort,
             TripPaymentSnapshotPort paymentSnapshotPort,
             TripShareSnapshotPort shareSnapshotPort,
-            TripRatingSnapshotPort ratingSnapshotPort
+            TripRatingSnapshotPort ratingSnapshotPort,
+            TripTelemetryJdbcRepository telemetryRepo,
+            PricingQuotePort pricingQuotePort,
+            EntryPointQueryPort entryPointPort
     ) {
         this.userQueryPort = userQueryPort;
         this.driverDispatchPort = driverDispatchPort;
@@ -42,6 +55,9 @@ public class TripAssembler {
         this.paymentSnapshotPort = paymentSnapshotPort;
         this.shareSnapshotPort = shareSnapshotPort;
         this.ratingSnapshotPort = ratingSnapshotPort;
+        this.telemetryRepo = telemetryRepo;
+        this.pricingQuotePort = pricingQuotePort;
+        this.entryPointPort = entryPointPort;
     }
 
     public TripModels.TripView toTripView(
@@ -88,19 +104,41 @@ public class TripAssembler {
                         .map(o -> new TripModels.TripOrganizationView(o.id(), o.name()))
                         .orElse(null);
 
+        String viewerLocale = viewerUserId == null ? "en" :
+                userQueryPort.findById(viewerUserId)
+                        .map(UserQueryPort.UserSnapshot::preferredLocale)
+                        .orElse("en");
+        boolean useKy = viewerLocale != null && viewerLocale.toLowerCase().startsWith("ky");
+        Set<UUID> entryPointIds = useKy ? stopRows.stream()
+                .map(TripStopJdbcRepository.TripStopRow::entryPointId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet()) : Set.of();
+        Map<UUID, EntryPointQueryPort.EntryPointSnapshot> localizedEntries = entryPointIds.isEmpty()
+                ? Map.of()
+                : entryPointPort.findActiveByIds(entryPointIds);
+
         List<TripModels.TripStopView> stops = stopRows.stream()
-                .map(s -> new TripModels.TripStopView(
-                        s.id(),
-                        s.sequence(),
-                        s.stopType(),
-                        s.status(),
-                        s.lat(),
-                        s.lng(),
-                        s.address(),
-                        s.barrierCodeSnapshot(),
-                        s.driverInstructionsSnapshot(),
-                        s.contactNote()
-                ))
+                .map(s -> {
+                    String instructions = s.driverInstructionsSnapshot();
+                    if (useKy && s.entryPointId() != null) {
+                        EntryPointQueryPort.EntryPointSnapshot ep = localizedEntries.get(s.entryPointId());
+                        if (ep != null && ep.driverInstructionsKy() != null && !ep.driverInstructionsKy().isBlank()) {
+                            instructions = ep.driverInstructionsKy();
+                        }
+                    }
+                    return new TripModels.TripStopView(
+                            s.id(),
+                            s.sequence(),
+                            s.stopType(),
+                            s.status(),
+                            s.lat(),
+                            s.lng(),
+                            s.address(),
+                            s.barrierCodeSnapshot(),
+                            instructions,
+                            s.contactNote()
+                    );
+                })
                 .toList();
 
         PaymentStatus paymentStatus = paymentSnapshotPort.findByTripId(trip.id())
@@ -118,6 +156,14 @@ public class TripAssembler {
         RouteMetrics metrics = new RouteMetrics(trip.plannedDistanceMeters(), trip.coveredDistanceMeters());
         boolean cancellationAllowed = TripStateMachine.isParticipantCancellationAllowed(
                 trip.status(), trip.plannedDistanceMeters(), trip.coveredDistanceMeters());
+
+        Double driverLat = (driverView != null && driverView.currentLocation() != null)
+                ? driverView.currentLocation().lat() : null;
+        Double driverLng = (driverView != null && driverView.currentLocation() != null)
+                ? driverView.currentLocation().lng() : null;
+        Integer etaSeconds = TripEtaEstimator.estimateEtaSeconds(trip, stopRows, driverLat, driverLng, telemetryRepo);
+        PricingEngineClientPort.EngineBreakdown breakdown = pricingQuotePort.findBreakdownByQuoteId(trip.quoteId())
+                .orElse(null);
 
         return new TripModels.TripView(
                 trip.id(),
@@ -148,7 +194,12 @@ public class TripAssembler {
                         trip.startedAt(),
                         trip.completedAt(),
                         trip.cancelledAt()
-                )
+                ),
+                trip.comment(),
+                trip.cancelReason(),
+                trip.cancelledByRole(),
+                etaSeconds,
+                breakdown
         );
     }
 

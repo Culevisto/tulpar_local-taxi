@@ -73,7 +73,7 @@ class AuthServiceTest {
                 "https://tulpar.kg/track",
                 new TulparProperties.SecurityProperties(
                         "unit-test-jwt-secret-key-at-least-32-chars",
-                        "", "", 900, 30, "unit-test-pepper", List.of(), List.of()
+                        "", "", 900, 30, 0, "unit-test-pepper", List.of(), List.of()
                 ),
                 new TulparProperties.SmsProperties("logging"),
                 new TulparProperties.GeoProperties("", "Test")

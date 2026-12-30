@@ -151,7 +151,7 @@ class M7WebMvcTest {
 
         when(driverLedgerQueryService.getDriverLedger(driverId, null, null, null, null)).thenReturn(
                 new PaymentModels.DriverLedgerResponse(
-                        new PaymentModels.LedgerSummaryView(-825, -825, 825, 1, "KGS"),
+                        new PaymentModels.LedgerSummaryView(-825, -825, 27500, 825, 1, "KGS"),
                         List.of(new PaymentModels.LedgerItemView(
                                 UUID.randomUUID(), UUID.randomUUID(),
                                 LedgerEntryType.CASH_COMMISSION_DEBIT, -825, 3.0, 27500L, Instant.now())),

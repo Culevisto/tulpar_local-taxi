@@ -52,6 +52,7 @@ public final class TripDomainEvents {
             String pickupBarrierCode,
             double pickupLat,
             double pickupLng,
+            String dropoffAddress,
             int stopsCount,
             Instant expiresAt
     ) {

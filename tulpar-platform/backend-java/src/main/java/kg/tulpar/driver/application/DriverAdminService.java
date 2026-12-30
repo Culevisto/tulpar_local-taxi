@@ -45,7 +45,7 @@ public class DriverAdminService implements DriverAdminPort {
                 status, womenVerified, search, cursor, limit);
         List<DriverAdminSummary> items = rows.items().stream()
                 .map(r -> new DriverAdminSummary(
-                        r.userId(), r.phone(), r.firstName(), r.lastName(),
+                        r.userId(), r.phone(), r.firstName(), r.lastName(), r.accountStatus(),
                         r.verificationStatus(), r.online(), r.womenVerified(),
                         r.ratingAverage(), r.ratingCount(), r.toVehicleSnapshot(), r.createdAt()
                 ))
@@ -62,6 +62,7 @@ public class DriverAdminService implements DriverAdminPort {
                 r.phone(),
                 r.firstName(),
                 r.lastName(),
+                r.accountStatus(),
                 r.verificationStatus(),
                 r.rejectionReason(),
                 r.online(),
@@ -84,7 +85,12 @@ public class DriverAdminService implements DriverAdminPort {
         if (row.toVehicleSnapshot() == null || row.licenseNumber() == null) {
             throw new TulparException(
                     ErrorCode.VALIDATION_ERROR,
-                    "Driver must submit license and vehicle profile before verification."
+                    "Driver must submit license and vehicle profile before verification.",
+                    List.of(new kg.tulpar.common.domain.FieldValidationError(
+                            row.licenseNumber() == null ? "licenseNumber" : "vehicle",
+                            "INCOMPLETE_DRIVER_PROFILE",
+                            "License and vehicle profile are required before verification."
+                    ))
             );
         }
         profileRepo.applyVerificationDecision(

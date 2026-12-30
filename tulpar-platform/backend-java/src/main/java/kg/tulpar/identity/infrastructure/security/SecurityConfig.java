@@ -173,7 +173,7 @@ public class SecurityConfig {
         cfg.setAllowedOrigins(origins != null ? origins : List.of());
         cfg.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         cfg.setAllowedHeaders(List.of("*"));
-        cfg.setExposedHeaders(List.of("X-Request-Id", "X-Traffic-Source", "Content-Disposition", "Retry-After"));
+        cfg.setExposedHeaders(List.of("X-Request-Id", "X-Traffic-Source", "Content-Disposition", "Retry-After", "Date"));
         cfg.setAllowCredentials(true);
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", cfg);

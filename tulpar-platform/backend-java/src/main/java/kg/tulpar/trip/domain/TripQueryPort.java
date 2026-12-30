@@ -43,7 +43,7 @@ public interface TripQueryPort {
             TripModels.TripLocationView currentLocation,
             int coveredDistanceMeters,
             int plannedDistanceMeters,
-            int etaSeconds,
+            Integer etaSeconds,
             double progressPercent,
             String routePolyline,
             Instant completedAt

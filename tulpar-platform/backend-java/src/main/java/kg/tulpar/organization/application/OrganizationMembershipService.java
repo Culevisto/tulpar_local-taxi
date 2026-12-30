@@ -52,7 +52,7 @@ public class OrganizationMembershipService implements
     @Transactional
     public OrganizationDetail createOrganization(String name, String taxId, String billingEmail, String contactPhone) {
         String normalizedContact = (contactPhone != null && !contactPhone.isBlank())
-                ? PhoneNumber.normalize(contactPhone).e164()
+                ? PhoneNumber.normalize(contactPhone, "contactPhone").e164()
                 : null;
         try {
             UUID id = orgRepo.insertOrganization(
@@ -82,14 +82,16 @@ public class OrganizationMembershipService implements
     public OrganizationDetail updateOrganization(
             UUID orgId, String name, String billingEmail, String contactPhone, Boolean active
     ) {
+        boolean clearContactPhone = contactPhone != null && contactPhone.isBlank();
         String normalizedContact = (contactPhone != null && !contactPhone.isBlank())
-                ? PhoneNumber.normalize(contactPhone).e164()
+                ? PhoneNumber.normalize(contactPhone, "contactPhone").e164()
                 : null;
         int updated = orgRepo.updateOrganization(
                 orgId,
                 name != null ? name.trim() : null,
                 billingEmail != null ? billingEmail.trim() : null,
                 normalizedContact,
+                clearContactPhone,
                 active
         );
         if (updated == 0) {
@@ -111,7 +113,11 @@ public class OrganizationMembershipService implements
         requireOrg(orgId);
         String e164 = PhoneNumber.normalize(rawPhone).e164();
         UserQueryPort.UserSnapshot user = userQueryPort.findByPhone(e164)
-                .orElseThrow(() -> new TulparException(ErrorCode.RESOURCE_NOT_FOUND, "User not found for phone " + e164));
+                .orElseThrow(() -> new TulparException(
+                        ErrorCode.RESOURCE_NOT_FOUND,
+                        "User not found for phone " + e164,
+                        List.of(new FieldValidationError("phone", "USER_NOT_FOUND", "No registered user with this phone"))
+                ));
         try {
             memberRepo.addMember(orgId, user.id());
         } catch (DataIntegrityViolationException ex) {

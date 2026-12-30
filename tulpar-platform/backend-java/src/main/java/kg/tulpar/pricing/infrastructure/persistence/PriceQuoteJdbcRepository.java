@@ -18,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 @Repository
@@ -151,11 +152,32 @@ public class PriceQuoteJdbcRepository implements PricingQuotePort {
         );
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<PricingEngineClientPort.EngineBreakdown> findBreakdownByQuoteId(UUID quoteId) {
+        if (quoteId == null) {
+            return Optional.empty();
+        }
+        return jdbcClient.sql("SELECT breakdown_json FROM price_quotes WHERE id = :id")
+                .param("id", quoteId)
+                .query(String.class)
+                .optional()
+                .map(this::fromJsonBreakdown);
+    }
+
     private String toJson(Object value) {
         try {
             return objectMapper.writeValueAsString(value);
         } catch (Exception ex) {
             throw new IllegalStateException("Failed to serialize quote JSON", ex);
+        }
+    }
+
+    private PricingEngineClientPort.EngineBreakdown fromJsonBreakdown(String raw) {
+        try {
+            return objectMapper.readValue(raw, PricingEngineClientPort.EngineBreakdown.class);
+        } catch (Exception ex) {
+            throw new IllegalStateException("Failed to parse breakdown_json", ex);
         }
     }
 

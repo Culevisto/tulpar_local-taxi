@@ -1238,6 +1238,27 @@
         }
       }
     },
+    "/api/v1/admin/auth/change-password" : {
+      "post" : {
+        "tags" : [ "staff-auth-controller" ],
+        "operationId" : "changePassword",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ChangePasswordRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "No Content"
+          }
+        }
+      }
+    },
     "/api/v1/users/me" : {
       "get" : {
         "tags" : [ "user-controller" ],
@@ -1814,6 +1835,24 @@
         }
       }
     },
+    "/api/v1/drivers/me/offer" : {
+      "get" : {
+        "tags" : [ "driver-offer-controller" ],
+        "operationId" : "getActiveOffer",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ActiveOfferView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/drivers/me/ledger" : {
       "get" : {
         "tags" : [ "driver-ledger-controller" ],
@@ -1857,6 +1896,63 @@
               "*/*" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/DriverLedgerResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/users" : {
+      "get" : {
+        "tags" : [ "admin-governance-controller" ],
+        "operationId" : "listUsers",
+        "parameters" : [ {
+          "name" : "role",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "COMMUTER", "DRIVER", "MANAGER", "ADMIN" ]
+          }
+        }, {
+          "name" : "status",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "ACTIVE", "SUSPENDED", "BLOCKED" ]
+          }
+        }, {
+          "name" : "search",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "cursor",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "limit",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CursorPageAdminUserSummary"
                 }
               }
             }
@@ -2531,6 +2627,31 @@
           }
         }
       },
+      "EngineBreakdown" : {
+        "type" : "object",
+        "properties" : {
+          "baseFareMinorUnits" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "distanceFareMinorUnits" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "timeFareMinorUnits" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "trafficAdjustmentMinorUnits" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "multiStopFeeMinorUnits" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }
+      },
       "TripDriverView" : {
         "type" : "object",
         "properties" : {
@@ -2784,6 +2905,22 @@
           },
           "timestamps" : {
             "$ref" : "#/components/schemas/TripTimestampsView"
+          },
+          "comment" : {
+            "type" : "string"
+          },
+          "cancelReason" : {
+            "type" : "string"
+          },
+          "cancelledByRole" : {
+            "type" : "string"
+          },
+          "etaSeconds" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "breakdown" : {
+            "$ref" : "#/components/schemas/EngineBreakdown"
           }
         }
       },
@@ -3020,31 +3157,6 @@
           },
           "breakdown" : {
             "$ref" : "#/components/schemas/EngineBreakdown"
-          }
-        }
-      },
-      "EngineBreakdown" : {
-        "type" : "object",
-        "properties" : {
-          "baseFareMinorUnits" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "distanceFareMinorUnits" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "timeFareMinorUnits" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "trafficAdjustmentMinorUnits" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "multiStopFeeMinorUnits" : {
-            "type" : "integer",
-            "format" : "int64"
           }
         }
       },
@@ -3655,6 +3767,10 @@
           "lastName" : {
             "type" : "string"
           },
+          "accountStatus" : {
+            "type" : "string",
+            "enum" : [ "ACTIVE", "SUSPENDED", "BLOCKED" ]
+          },
           "verificationStatus" : {
             "type" : "string",
             "enum" : [ "UNSUBMITTED", "PENDING_VERIFICATION", "VERIFIED", "REJECTED", "SUSPENDED" ]
@@ -3783,8 +3899,25 @@
           "role" : {
             "type" : "string",
             "enum" : [ "COMMUTER", "DRIVER", "MANAGER", "ADMIN" ]
+          },
+          "mustChangePassword" : {
+            "type" : "boolean"
           }
         }
+      },
+      "ChangePasswordRequest" : {
+        "type" : "object",
+        "properties" : {
+          "currentPassword" : {
+            "type" : "string"
+          },
+          "newPassword" : {
+            "type" : "string",
+            "maxLength" : 128,
+            "minLength" : 8
+          }
+        },
+        "required" : [ "currentPassword", "newPassword" ]
       },
       "UpdateUserProfileRequest" : {
         "type" : "object",
@@ -4262,6 +4395,82 @@
           }
         }
       },
+      "ActiveOfferView" : {
+        "type" : "object",
+        "properties" : {
+          "offerId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "tripId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "orderType" : {
+            "type" : "string",
+            "enum" : [ "SINGLE", "B2B_BATCH" ]
+          },
+          "carClass" : {
+            "type" : "string",
+            "enum" : [ "ECONOMY", "COMFORT", "BUSINESS", "MINIVAN" ]
+          },
+          "womenOnly" : {
+            "type" : "boolean"
+          },
+          "lockedFareMinorUnits" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "currency" : {
+            "type" : "string"
+          },
+          "pickupDistanceMeters" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "pickupEtaSeconds" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "tripDistanceMeters" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "pickup" : {
+            "$ref" : "#/components/schemas/PickupBrief"
+          },
+          "dropoffAddress" : {
+            "type" : "string"
+          },
+          "stopsCount" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "expiresAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }
+      },
+      "PickupBrief" : {
+        "type" : "object",
+        "properties" : {
+          "address" : {
+            "type" : "string"
+          },
+          "barrierCode" : {
+            "type" : "string"
+          },
+          "lat" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "lng" : {
+            "type" : "number",
+            "format" : "double"
+          }
+        }
+      },
       "DriverLedgerResponse" : {
         "type" : "object",
         "properties" : {
@@ -4323,6 +4532,10 @@
             "type" : "integer",
             "format" : "int64"
           },
+          "todayGrossFareMinorUnits" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
           "todayCommissionMinorUnits" : {
             "type" : "integer",
             "format" : "int64"
@@ -4333,6 +4546,62 @@
           },
           "currency" : {
             "type" : "string"
+          }
+        }
+      },
+      "AdminUserSummary" : {
+        "type" : "object",
+        "properties" : {
+          "userId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "phone" : {
+            "type" : "string"
+          },
+          "role" : {
+            "type" : "string",
+            "enum" : [ "COMMUTER", "DRIVER", "MANAGER", "ADMIN" ]
+          },
+          "firstName" : {
+            "type" : "string"
+          },
+          "lastName" : {
+            "type" : "string"
+          },
+          "gender" : {
+            "type" : "string",
+            "enum" : [ "FEMALE", "MALE", "UNSPECIFIED" ]
+          },
+          "status" : {
+            "type" : "string",
+            "enum" : [ "ACTIVE", "SUSPENDED", "BLOCKED" ]
+          },
+          "ratingAverage" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "ratingCount" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "createdAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }
+      },
+      "CursorPageAdminUserSummary" : {
+        "type" : "object",
+        "properties" : {
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/AdminUserSummary"
+            }
+          },
+          "pageInfo" : {
+            "$ref" : "#/components/schemas/PageInfo"
           }
         }
       },
@@ -4528,6 +4797,10 @@
             "type" : "string",
             "format" : "uuid"
           },
+          "tripId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
           "periodStart" : {
             "type" : "string",
             "format" : "date"
@@ -4592,6 +4865,10 @@
           },
           "lastName" : {
             "type" : "string"
+          },
+          "accountStatus" : {
+            "type" : "string",
+            "enum" : [ "ACTIVE", "SUSPENDED", "BLOCKED" ]
           },
           "verificationStatus" : {
             "type" : "string",
@@ -4750,6 +5027,10 @@
             "format" : "double"
           },
           "activeDriversOnlineNow" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "activeTripsNow" : {
             "type" : "integer",
             "format" : "int64"
           },

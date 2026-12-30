@@ -118,6 +118,7 @@ public class DispatchOfferDispatcher {
                     trip.id(), "OFFER_ISSUED", TripStatus.SEARCHING_DRIVER, TripStatus.SEARCHING_DRIVER,
                     candidate.driverId(), "SYSTEM", null);
 
+            TripStopJdbcRepository.TripStopRow dropoffStop = stops.getLast();
             int pickupEta = Math.max(60, (int) Math.round(candidate.distanceMeters() / ASSUMED_CITY_SPEED_MPS));
             eventPublisher.publishEvent(new TripDomainEvents.DispatchOfferIssuedEvent(
                     offerId,
@@ -135,6 +136,7 @@ public class DispatchOfferDispatcher {
                     pickupStop.barrierCodeSnapshot(),
                     pickupStop.lat(),
                     pickupStop.lng(),
+                    dropoffStop.address(),
                     stops.size(),
                     expiresAt
             ));

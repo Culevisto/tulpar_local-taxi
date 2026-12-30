@@ -45,10 +45,10 @@ public class OrganizationInvoiceJdbcRepository {
     ) {
         int normalizedLimit = CursorCodec.normalizeLimit(limit);
         CursorCodec.CursorToken token = CursorCodec.decode(cursor);
-        record RawInvoiceRow(UUID id, long amountMinor, String status, Instant billedAt) {
+        record RawInvoiceRow(UUID id, UUID tripId, long amountMinor, String status, Instant billedAt) {
         }
         List<RawInvoiceRow> rows = jdbcClient.sql("""
-                SELECT id, amount_minor, status, billed_at
+                SELECT id, trip_id, amount_minor, status, billed_at
                 FROM organization_invoices
                 WHERE organization_id = :orgId
                   AND (CAST(:cursorAt AS timestamptz) IS NULL OR (billed_at < CAST(:cursorAt AS timestamptz)
@@ -62,6 +62,7 @@ public class OrganizationInvoiceJdbcRepository {
                 .param("limitPlusOne", normalizedLimit + 1)
                 .query((rs, rowNum) -> new RawInvoiceRow(
                         rs.getObject("id", UUID.class),
+                        rs.getObject("trip_id", UUID.class),
                         rs.getLong("amount_minor"),
                         rs.getString("status"),
                         rs.getTimestamp("billed_at").toInstant()
@@ -74,7 +75,7 @@ public class OrganizationInvoiceJdbcRepository {
                 .map(r -> {
                     var date = r.billedAt().atZone(BISHKEK_ZONE).toLocalDate();
                     return new OrganizationAdminPort.OrganizationInvoicePeriodSummary(
-                            r.id(), date, date, 1, r.amountMinor(), r.status());
+                            r.id(), r.tripId(), date, date, 1, r.amountMinor(), r.status());
                 })
                 .toList();
         return new CursorPage<>(mapped, paged.pageInfo());

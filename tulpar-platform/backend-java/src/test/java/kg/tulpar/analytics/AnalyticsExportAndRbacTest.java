@@ -178,7 +178,7 @@ class AnalyticsExportAndRbacTest {
 
         // MANAGER can read /admin/analytics/summary and export PARQUET
         when(analyticsPort.getSummary(any(), any())).thenReturn(
-                new AnalyticsQueryPort.SummaryView(100, 90, 8, 2, 90.0, 2_500_000L, 75_000L, 42.5, 12, "KGS"));
+                new AnalyticsQueryPort.SummaryView(100, 90, 8, 2, 90.0, 2_500_000L, 75_000L, 42.5, 12, 3, "KGS"));
         mockMvc.perform(get("/api/v1/admin/analytics/summary")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + managerJwt))
                 .andExpect(status().isOk())

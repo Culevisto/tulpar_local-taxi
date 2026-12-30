@@ -6,6 +6,7 @@ import kg.tulpar.trip.domain.TripModels;
 import kg.tulpar.trip.domain.TripQueryPort;
 import kg.tulpar.trip.infrastructure.persistence.TripJdbcRepository;
 import kg.tulpar.trip.infrastructure.persistence.TripStopJdbcRepository;
+import kg.tulpar.trip.infrastructure.persistence.TripTelemetryJdbcRepository;
 import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,15 +24,18 @@ public class TripQueryService implements TripQueryPort {
 
     private final TripJdbcRepository tripRepo;
     private final TripStopJdbcRepository stopRepo;
+    private final TripTelemetryJdbcRepository telemetryRepo;
     private final DriverDispatchQueryPort driverDispatchPort;
 
     public TripQueryService(
             TripJdbcRepository tripRepo,
             TripStopJdbcRepository stopRepo,
+            TripTelemetryJdbcRepository telemetryRepo,
             DriverDispatchQueryPort driverDispatchPort
     ) {
         this.tripRepo = tripRepo;
         this.stopRepo = stopRepo;
+        this.telemetryRepo = telemetryRepo;
         this.driverDispatchPort = driverDispatchPort;
     }
 
@@ -56,8 +60,13 @@ public class TripQueryService implements TripQueryPort {
                     driverDispatchPort.getDriverSnapshot(t.driverId()).orElse(null);
             RouteMetrics metrics = new RouteMetrics(t.plannedDistanceMeters(), t.coveredDistanceMeters());
             boolean isTerminal = t.status().isTerminal();
-            int remainingEta = isTerminal ? 0 : Math.max(60,
-                    (int) Math.round(t.plannedEtaSeconds() * Math.max(0.0, 1.0 - metrics.progressPercent() / 100.0)));
+            Integer remainingEta = TripEtaEstimator.estimateEtaSeconds(
+                    t,
+                    stops,
+                    driver != null ? driver.lat() : null,
+                    driver != null ? driver.lng() : null,
+                    telemetryRepo
+            );
             String pickupAddr = stops.isEmpty() ? null : stops.getFirst().address();
             String dropoffAddr = stops.isEmpty() ? null : stops.getLast().address();
 

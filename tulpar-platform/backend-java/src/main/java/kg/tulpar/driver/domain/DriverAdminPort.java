@@ -1,6 +1,7 @@
 package kg.tulpar.driver.domain;
 
 import kg.tulpar.common.api.CursorPage;
+import kg.tulpar.common.domain.enums.AccountStatus;
 import kg.tulpar.common.domain.enums.DriverVerification;
 
 import java.time.Instant;
@@ -14,6 +15,7 @@ public interface DriverAdminPort {
             String phone,
             String firstName,
             String lastName,
+            AccountStatus accountStatus,
             DriverVerification verificationStatus,
             boolean online,
             boolean womenVerified,
@@ -29,6 +31,7 @@ public interface DriverAdminPort {
             String phone,
             String firstName,
             String lastName,
+            AccountStatus accountStatus,
             DriverVerification verificationStatus,
             String rejectionReason,
             boolean online,

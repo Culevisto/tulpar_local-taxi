@@ -42,6 +42,9 @@ public class StaffUserEntity {
     @Column(name = "failed_login_attempts", nullable = false)
     private int failedLoginAttempts = 0;
 
+    @Column(name = "must_change_password", nullable = false)
+    private boolean mustChangePassword = false;
+
     @Column(name = "locked_until")
     private Instant lockedUntil;
 
@@ -121,6 +124,20 @@ public class StaffUserEntity {
     public void resetFailedLogins(Instant now) {
         this.failedLoginAttempts = 0;
         this.lockedUntil = null;
+        this.updatedAt = now;
+    }
+
+    public boolean isMustChangePassword() {
+        return mustChangePassword;
+    }
+
+    public void markMustChangePassword() {
+        this.mustChangePassword = true;
+    }
+
+    public void changePassword(String newPasswordHash, Instant now) {
+        this.passwordHash = newPasswordHash;
+        this.mustChangePassword = false;
         this.updatedAt = now;
     }
 

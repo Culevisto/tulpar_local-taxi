@@ -237,6 +237,7 @@ public class DriverJdbcRepository {
                   AND (CAST(:womenVerified AS boolean) IS NULL OR COALESCE(dp.women_verified, FALSE) = CAST(:womenVerified AS boolean))
                   AND (CAST(:pat AS varchar) IS NULL OR u.phone ILIKE CAST(:pat AS varchar)
                        OR u.first_name ILIKE CAST(:pat AS varchar) OR u.last_name ILIKE CAST(:pat AS varchar)
+                       OR (COALESCE(u.first_name, '') || ' ' || COALESCE(u.last_name, '')) ILIKE CAST(:pat AS varchar)
                        OR v.plate_number ILIKE CAST(:pat AS varchar))
                   AND (CAST(:cursorAt AS timestamptz) IS NULL OR (COALESCE(dp.created_at, u.created_at) < CAST(:cursorAt AS timestamptz)
                        OR (COALESCE(dp.created_at, u.created_at) = CAST(:cursorAt AS timestamptz) AND u.id < CAST(:cursorId AS uuid))))

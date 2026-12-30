@@ -76,9 +76,39 @@ public class StaffAttemptTxHelper implements SubjectStatusValidator {
         staffRepo.save(staff);
         return new StaffAuthDecision(
                 AuthOutcome.AUTHENTICATED,
-                new StaffAuthService.StaffView(staff.getId(), staff.getEmail(), staff.getFullName(), staff.getRole()),
+                new StaffAuthService.StaffView(
+                        staff.getId(), staff.getEmail(), staff.getFullName(),
+                        staff.getRole(), staff.isMustChangePassword()
+                ),
                 0L
         );
+    }
+
+    @Transactional
+    public void changePassword(UUID staffId, String currentPassword, String newPassword) {
+        StaffUserEntity staff = staffRepo.findById(staffId)
+                .orElseThrow(() -> new TulparException(ErrorCode.UNAUTHORIZED, "Staff account not found."));
+        if (staff.getStatus() != AccountStatus.ACTIVE) {
+            throw new TulparException(ErrorCode.ACCOUNT_BLOCKED, "Staff account is suspended.");
+        }
+        if (!passwordEncoder.matches(currentPassword, staff.getPasswordHash())) {
+            throw new TulparException(
+                    ErrorCode.INVALID_CREDENTIALS,
+                    "Current password is incorrect.",
+                    java.util.List.of(new kg.tulpar.common.domain.FieldValidationError(
+                            "currentPassword", "INVALID_CREDENTIALS", "Current password is incorrect"))
+            );
+        }
+        if (currentPassword.equals(newPassword)) {
+            throw new TulparException(
+                    ErrorCode.VALIDATION_ERROR,
+                    "New password must differ from the current password.",
+                    java.util.List.of(new kg.tulpar.common.domain.FieldValidationError(
+                            "newPassword", "SAME_PASSWORD", "New password must differ from current password"))
+            );
+        }
+        staff.changePassword(passwordEncoder.encode(newPassword), timeProvider.now());
+        staffRepo.save(staff);
     }
 
     @Transactional(readOnly = true)

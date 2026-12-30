@@ -31,6 +31,7 @@ public class StompTripEventBroadcaster {
             int pickupEtaSeconds,
             int tripDistanceMeters,
             PickupBrief pickup,
+            String dropoffAddress,
             int stopsCount,
             Instant expiresAt
     ) {
@@ -86,6 +87,7 @@ public class StompTripEventBroadcaster {
                 event.pickupEtaSeconds(),
                 event.tripDistanceMeters(),
                 new PickupBrief(event.pickupAddress(), event.pickupBarrierCode(), event.pickupLat(), event.pickupLng()),
+                event.dropoffAddress(),
                 event.stopsCount(),
                 event.expiresAt()
         );

@@ -111,12 +111,22 @@ public class OrganizationJdbcRepository {
     }
 
     @Transactional
-    public int updateOrganization(UUID orgId, String name, String billingEmail, String contactPhone, Boolean active) {
+    public int updateOrganization(
+            UUID orgId,
+            String name,
+            String billingEmail,
+            String contactPhone,
+            boolean clearContactPhone,
+            Boolean active
+    ) {
         return jdbcClient.sql("""
                 UPDATE organizations
                 SET name = COALESCE(CAST(:name AS varchar), name),
                     billing_email = COALESCE(CAST(:billingEmail AS varchar), billing_email),
-                    contact_phone = COALESCE(CAST(:contactPhone AS varchar), contact_phone),
+                    contact_phone = CASE
+                        WHEN :clearContactPhone THEN NULL
+                        ELSE COALESCE(CAST(:contactPhone AS varchar), contact_phone)
+                    END,
                     active = COALESCE(CAST(:active AS boolean), active),
                     updated_at = :now
                 WHERE id = :id
@@ -124,6 +134,7 @@ public class OrganizationJdbcRepository {
                 .param("name", name)
                 .param("billingEmail", billingEmail)
                 .param("contactPhone", contactPhone)
+                .param("clearContactPhone", clearContactPhone)
                 .param("active", active)
                 .param("now", Timestamp.from(timeProvider.now()))
                 .param("id", orgId)
