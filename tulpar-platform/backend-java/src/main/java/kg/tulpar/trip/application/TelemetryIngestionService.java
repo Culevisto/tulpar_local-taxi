@@ -9,6 +9,7 @@ import kg.tulpar.common.domain.enums.TripStatus;
 import kg.tulpar.driver.domain.DriverAvailabilityPort;
 import kg.tulpar.trip.domain.events.TripDomainEvents;
 import kg.tulpar.trip.infrastructure.persistence.TripJdbcRepository;
+import kg.tulpar.trip.infrastructure.persistence.TripStopJdbcRepository;
 import kg.tulpar.trip.infrastructure.persistence.TripTelemetryJdbcRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -36,6 +37,7 @@ public class TelemetryIngestionService {
 
     private final DriverAvailabilityPort driverAvailabilityPort;
     private final TripJdbcRepository tripRepo;
+    private final TripStopJdbcRepository stopRepo;
     private final TripTelemetryJdbcRepository telemetryRepo;
     private final ApplicationEventPublisher eventPublisher;
     private final TimeProvider timeProvider;
@@ -47,12 +49,14 @@ public class TelemetryIngestionService {
     public TelemetryIngestionService(
             DriverAvailabilityPort driverAvailabilityPort,
             TripJdbcRepository tripRepo,
+            TripStopJdbcRepository stopRepo,
             TripTelemetryJdbcRepository telemetryRepo,
             ApplicationEventPublisher eventPublisher,
             TimeProvider timeProvider
     ) {
         this.driverAvailabilityPort = driverAvailabilityPort;
         this.tripRepo = tripRepo;
+        this.stopRepo = stopRepo;
         this.telemetryRepo = telemetryRepo;
         this.eventPublisher = eventPublisher;
         this.timeProvider = timeProvider;
@@ -123,8 +127,18 @@ public class TelemetryIngestionService {
                 && previousCancellationAllowed && !cancellationAllowed;
 
         if (shouldBroadcast(tripId, now, thresholdCrossed)) {
-            int remainingEta = Math.max(30, (int) Math.round(
-                    trip.plannedEtaSeconds() * Math.max(0.0, 1.0 - metrics.progressPercent() / 100.0)));
+            int remainingEta;
+            if (trip.status() == TripStatus.IN_PROGRESS) {
+                remainingEta = Math.max(30, (int) Math.round(
+                        trip.plannedEtaSeconds() * Math.max(0.0, 1.0 - metrics.progressPercent() / 100.0)));
+            } else if (trip.status() == TripStatus.DRIVER_ARRIVED) {
+                remainingEta = 0;
+            } else {
+                var stops = stopRepo.findStopsByTripId(tripId);
+                Integer pickupEta = TripEtaEstimator.estimateEtaSeconds(
+                        trip, stops, point.lat(), point.lng(), telemetryRepo);
+                remainingEta = pickupEta != null ? pickupEta : 0;
+            }
             eventPublisher.publishEvent(new TripDomainEvents.DriverLocationUpdatedEvent(
                     tripId,
                     trip.commuterId(),

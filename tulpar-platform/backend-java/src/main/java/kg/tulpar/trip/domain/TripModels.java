@@ -8,6 +8,7 @@ import kg.tulpar.common.domain.enums.StopStatus;
 import kg.tulpar.common.domain.enums.StopType;
 import kg.tulpar.common.domain.enums.TrafficSource;
 import kg.tulpar.common.domain.enums.TripStatus;
+import kg.tulpar.pricing.domain.PricingEngineClientPort;
 
 import java.time.Instant;
 import java.util.List;
@@ -107,7 +108,12 @@ public final class TripModels {
             TripOrganizationView organization,
             TripShareView shareTrip,
             boolean myRatingSubmitted,
-            TripTimestampsView timestamps
+            TripTimestampsView timestamps,
+            String comment,
+            String cancelReason,
+            String cancelledByRole,
+            Integer etaSeconds,
+            PricingEngineClientPort.EngineBreakdown breakdown
     ) {
     }
 

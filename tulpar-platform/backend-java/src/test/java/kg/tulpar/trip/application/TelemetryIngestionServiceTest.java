@@ -49,6 +49,8 @@ class TelemetryIngestionServiceTest {
     @Mock
     private TripJdbcRepository tripRepo;
     @Mock
+    private kg.tulpar.trip.infrastructure.persistence.TripStopJdbcRepository stopRepo;
+    @Mock
     private TripTelemetryJdbcRepository telemetryRepo;
     @Mock
     private ApplicationEventPublisher eventPublisher;
@@ -69,7 +71,7 @@ class TelemetryIngestionServiceTest {
             }
         };
         telemetryService = new TelemetryIngestionService(
-                driverAvailabilityPort, tripRepo, telemetryRepo, eventPublisher, timeProvider);
+                driverAvailabilityPort, tripRepo, stopRepo, telemetryRepo, eventPublisher, timeProvider);
     }
 
     @Test
