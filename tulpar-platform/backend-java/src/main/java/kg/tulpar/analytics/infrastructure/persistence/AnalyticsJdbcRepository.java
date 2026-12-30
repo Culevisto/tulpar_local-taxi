@@ -73,6 +73,14 @@ public class AnalyticsJdbcRepository {
                 .query(Long.class)
                 .single();
 
+        Long activeTripsNow = jdbcClient.sql("""
+                SELECT COUNT(*)::BIGINT
+                FROM trips
+                WHERE status NOT IN ('COMPLETED', 'CANCELLED', 'NO_DRIVER_FOUND')
+                """)
+                .query(Long.class)
+                .single();
+
         return jdbcClient.sql("""
                 SELECT
                     COUNT(*)::BIGINT AS total_trips,
@@ -81,7 +89,7 @@ public class AnalyticsJdbcRepository {
                     COUNT(*) FILTER (WHERE status = 'NO_DRIVER_FOUND')::BIGINT AS no_driver_trips,
                     COALESCE(SUM(CASE WHEN status = 'COMPLETED' THEN locked_fare_minor ELSE 0 END), 0)::BIGINT AS gmv,
                     COALESCE(SUM(CASE WHEN status = 'COMPLETED' THEN platform_commission_minor ELSE 0 END), 0)::BIGINT AS commission,
-                    COALESCE(AVG(eta_error_seconds) FILTER (WHERE eta_error_seconds IS NOT NULL), 0.0)::DOUBLE PRECISION AS avg_eta_err
+                    AVG(eta_error_seconds) FILTER (WHERE eta_error_seconds IS NOT NULL)::DOUBLE PRECISION AS avg_eta_err
                 FROM v_trip_analytics
                 WHERE created_at >= :fromTs AND created_at <= :toTs
                 """)
@@ -91,7 +99,10 @@ public class AnalyticsJdbcRepository {
                     long total = rs.getLong("total_trips");
                     long completed = rs.getLong("completed_trips");
                     double rate = total == 0 ? 0.0 : Math.round((completed * 10000.0) / total) / 100.0;
-                    double avgEtaErr = Math.round(rs.getDouble("avg_eta_err") * 10.0) / 10.0;
+                    Object rawEtaErr = rs.getObject("avg_eta_err");
+                    Double avgEtaErr = rawEtaErr == null
+                            ? null
+                            : Math.round(((Number) rawEtaErr).doubleValue() * 10.0) / 10.0;
                     return new AnalyticsQueryPort.SummaryView(
                             total,
                             completed,
@@ -102,6 +113,7 @@ public class AnalyticsJdbcRepository {
                             rs.getLong("commission"),
                             avgEtaErr,
                             activeOnline,
+                            activeTripsNow != null ? activeTripsNow : 0L,
                             Money.CURRENCY_KGS
                     );
                 })

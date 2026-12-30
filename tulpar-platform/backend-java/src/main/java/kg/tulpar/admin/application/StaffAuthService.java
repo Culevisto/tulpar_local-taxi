@@ -16,7 +16,10 @@ import java.util.UUID;
 @Service
 public class StaffAuthService {
 
-    public record StaffView(UUID id, String email, String fullName, UserRole role) {
+    public record StaffView(UUID id, String email, String fullName, UserRole role, boolean mustChangePassword) {
+        public StaffView(UUID id, String email, String fullName, UserRole role) {
+            this(id, email, fullName, role, false);
+        }
     }
 
     public record StaffLoginResult(RefreshTokenService.TokenPair tokens, StaffView staff) {
@@ -75,5 +78,12 @@ public class StaffAuthService {
     @AuditedAction(action = "STAFF_LOGOUT", targetType = "STAFF")
     public void logout(UUID staffId, String rawRefreshToken) {
         refreshTokenService.revokeSingle(rawRefreshToken, staffId, RefreshTokenEntity.SubjectType.STAFF);
+    }
+
+    @Transactional
+    @AuditedAction(action = "CHANGE_STAFF_PASSWORD", targetType = "STAFF")
+    public void changePassword(UUID staffId, String currentPassword, String newPassword) {
+        staffAttemptHelper.changePassword(staffId, currentPassword, newPassword);
+        refreshTokenService.revokeAll(RefreshTokenEntity.SubjectType.STAFF, staffId);
     }
 }

@@ -36,6 +36,12 @@ public class StaffAuthController {
     ) {
     }
 
+    public record ChangePasswordRequest(
+            @NotBlank String currentPassword,
+            @NotBlank @jakarta.validation.constraints.Size(min = 8, max = 128) String newPassword
+    ) {
+    }
+
     private final StaffAuthService staffAuthService;
 
     public StaffAuthController(StaffAuthService staffAuthService) {
@@ -77,5 +83,15 @@ public class StaffAuthController {
             @RequestBody(required = false) AuthDtos.RefreshRequest request
     ) {
         staffAuthService.logout(principal.subjectId(), request != null ? request.refreshToken() : null);
+    }
+
+    @PostMapping("/change-password")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER')")
+    public void changePassword(
+            @AuthenticationPrincipal AuthenticatedPrincipal principal,
+            @Valid @RequestBody ChangePasswordRequest request
+    ) {
+        staffAuthService.changePassword(principal.subjectId(), request.currentPassword(), request.newPassword());
     }
 }

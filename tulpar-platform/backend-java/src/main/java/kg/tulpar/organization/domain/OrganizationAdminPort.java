@@ -31,6 +31,7 @@ public interface OrganizationAdminPort {
 
     record OrganizationInvoicePeriodSummary(
             UUID invoiceId,
+            UUID tripId,
             LocalDate periodStart,
             LocalDate periodEnd,
             int tripCount,

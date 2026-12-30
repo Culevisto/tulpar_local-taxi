@@ -28,6 +28,7 @@ import java.math.RoundingMode;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -112,9 +113,15 @@ public class SystemSettingsService implements
             List<String> allowedKgPhonePrefixes
     ) {
         Instant now = timeProvider.now();
+        SettingsView before = loadSettingsFromDb();
         if (commissionRatePercent != null) {
             if (commissionRatePercent < 0.0 || commissionRatePercent > 50.0) {
-                throw new TulparException(ErrorCode.VALIDATION_ERROR, "commissionRatePercent must be in [0, 50].");
+                throw new TulparException(
+                        ErrorCode.VALIDATION_ERROR,
+                        "commissionRatePercent must be in [0, 50].",
+                        List.of(new kg.tulpar.common.domain.FieldValidationError(
+                                "commissionRatePercent", "OUT_OF_RANGE", "Must be between 0 and 50"))
+                );
             }
             int bps = BigDecimal.valueOf(commissionRatePercent)
                     .multiply(BigDecimal.valueOf(100))
@@ -124,23 +131,43 @@ public class SystemSettingsService implements
         }
         if (dispatchOfferTimeoutSeconds != null) {
             if (dispatchOfferTimeoutSeconds < 5 || dispatchOfferTimeoutSeconds > 120) {
-                throw new TulparException(ErrorCode.VALIDATION_ERROR, "dispatchOfferTimeoutSeconds must be in [5, 120].");
+                throw new TulparException(
+                        ErrorCode.VALIDATION_ERROR,
+                        "dispatchOfferTimeoutSeconds must be in [5, 120].",
+                        List.of(new kg.tulpar.common.domain.FieldValidationError(
+                                "dispatchOfferTimeoutSeconds", "OUT_OF_RANGE", "Must be between 5 and 120"))
+                );
             }
             saveSetting(KEY_OFFER_TIMEOUT_S, String.valueOf(dispatchOfferTimeoutSeconds), actorStaffId, now);
         }
         if (quoteTtlSeconds != null) {
             if (quoteTtlSeconds < 60 || quoteTtlSeconds > 1800) {
-                throw new TulparException(ErrorCode.VALIDATION_ERROR, "quoteTtlSeconds must be in [60, 1800].");
+                throw new TulparException(
+                        ErrorCode.VALIDATION_ERROR,
+                        "quoteTtlSeconds must be in [60, 1800].",
+                        List.of(new kg.tulpar.common.domain.FieldValidationError(
+                                "quoteTtlSeconds", "OUT_OF_RANGE", "Must be between 60 and 1800"))
+                );
             }
             saveSetting(KEY_QUOTE_TTL_S, String.valueOf(quoteTtlSeconds), actorStaffId, now);
         }
         if (allowedKgPhonePrefixes != null) {
             if (allowedKgPhonePrefixes.isEmpty()) {
-                throw new TulparException(ErrorCode.VALIDATION_ERROR, "allowedKgPhonePrefixes must not be empty.");
+                throw new TulparException(
+                        ErrorCode.VALIDATION_ERROR,
+                        "allowedKgPhonePrefixes must not be empty.",
+                        List.of(new kg.tulpar.common.domain.FieldValidationError(
+                                "allowedKgPhonePrefixes", "EMPTY_PREFIX_LIST", "At least one 3-digit prefix is required"))
+                );
             }
             for (String prefix : allowedKgPhonePrefixes) {
                 if (prefix == null || !prefix.matches("^[0-9]{3}$")) {
-                    throw new TulparException(ErrorCode.VALIDATION_ERROR, "Each prefix must be 3 digits.");
+                    throw new TulparException(
+                            ErrorCode.VALIDATION_ERROR,
+                            "Each prefix must be 3 digits.",
+                            List.of(new kg.tulpar.common.domain.FieldValidationError(
+                                    "allowedKgPhonePrefixes", "INVALID_PREFIX", "Each prefix must be exactly 3 digits"))
+                    );
                 }
             }
             try {
@@ -152,8 +179,15 @@ public class SystemSettingsService implements
 
         // Invalidate cache AFTER commit so concurrent readers never observe uncommitted values if TX rolls back.
         invalidateCacheAfterCommit();
-        AuditContext.set(null, "Updated system settings", null);
-        return loadSettingsFromDb();
+        SettingsView after = loadSettingsFromDb();
+        String diffJson = null;
+        try {
+            diffJson = objectMapper.writeValueAsString(Map.of("before", before, "after", after));
+        } catch (Exception ignored) {
+            // Keep audit entry even if diff serialization unexpectedly fails.
+        }
+        AuditContext.set(null, "Updated system settings", diffJson);
+        return after;
     }
 
     private void invalidateCacheAfterCommit() {

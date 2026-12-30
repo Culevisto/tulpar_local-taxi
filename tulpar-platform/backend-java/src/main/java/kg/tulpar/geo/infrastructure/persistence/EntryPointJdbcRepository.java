@@ -128,7 +128,8 @@ public class EntryPointJdbcRepository implements EntryPointQueryPort, EntryPoint
                 FROM entry_points
                 WHERE deleted_at IS NULL
                   AND (CAST(:pat AS varchar) IS NULL OR name_en ILIKE CAST(:pat AS varchar)
-                       OR name_ky ILIKE CAST(:pat AS varchar) OR address ILIKE CAST(:pat AS varchar))
+                       OR name_ky ILIKE CAST(:pat AS varchar) OR address ILIKE CAST(:pat AS varchar)
+                       OR barrier_code ILIKE CAST(:pat AS varchar))
                   AND (CAST(:cursorAt AS timestamptz) IS NULL OR (created_at < CAST(:cursorAt AS timestamptz)
                        OR (created_at = CAST(:cursorAt AS timestamptz) AND id < CAST(:cursorId AS uuid))))
                 ORDER BY created_at DESC, id DESC

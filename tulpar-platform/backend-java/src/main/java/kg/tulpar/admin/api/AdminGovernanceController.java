@@ -74,6 +74,18 @@ public class AdminGovernanceController {
         this.staffManagementService = staffManagementService;
     }
 
+    @GetMapping("/users")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER')")
+    public CursorPage<kg.tulpar.identity.domain.AdminUserQueryPort.AdminUserSummary> listUsers(
+            @RequestParam(required = false) UserRole role,
+            @RequestParam(required = false) AccountStatus status,
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) String cursor,
+            @RequestParam(required = false) Integer limit
+    ) {
+        return userModerationService.listUsers(role, status, search, cursor, limit);
+    }
+
     @PostMapping("/users/{userId}/block")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER')")

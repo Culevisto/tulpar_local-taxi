@@ -202,7 +202,8 @@ class DriverAndGeoWebMvcTest {
                 .andExpect(status().isOk());
 
         var detail = new DriverAdminPort.DriverAdminDetail(
-                driverId, "+996700111222", "Timur", "Bekov", DriverVerification.VERIFIED,
+                driverId, "+996700111222", "Timur", "Bekov",
+                kg.tulpar.common.domain.enums.AccountStatus.ACTIVE, DriverVerification.VERIFIED,
                 null, false, true, "KG-12345678", 5.0, 0, 0L, "KGS",
                 profileView.vehicle(), List.of(), Instant.now());
         when(adminDriverModerationService.setWomenVerified(driverId, true, "In-person verification completed"))
