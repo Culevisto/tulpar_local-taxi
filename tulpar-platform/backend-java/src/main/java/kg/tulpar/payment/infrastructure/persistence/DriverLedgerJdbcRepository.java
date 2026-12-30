@@ -34,6 +34,7 @@ public class DriverLedgerJdbcRepository {
     public record LedgerSummaryRow(
             long currentBalanceMinorUnits,
             long todayEarningsMinorUnits,
+            long todayGrossFareMinorUnits,
             long todayCommissionMinorUnits,
             int todayCompletedTrips
     ) {
@@ -93,6 +94,8 @@ public class DriverLedgerJdbcRepository {
                         THEN CASE WHEN e.entry_type = 'CASH_COMMISSION_DEBIT' THEN -e.amount_minor
                                   ELSE (e.trip_fare_minor - e.amount_minor) END
                         ELSE 0 END), 0) AS today_comm,
+                    COALESCE((SELECT SUM(t.locked_fare_minor) FROM trips t
+                              WHERE t.driver_id = :driverId AND t.status = 'COMPLETED' AND t.completed_at >= :todayStart), 0) AS today_gross_fare,
                     COALESCE((SELECT COUNT(*) FROM trips t
                               WHERE t.driver_id = :driverId AND t.status = 'COMPLETED' AND t.completed_at >= :todayStart), 0) AS today_trips
                 FROM driver_ledger_entries e
@@ -103,6 +106,7 @@ public class DriverLedgerJdbcRepository {
                 .query((rs, rowNum) -> new LedgerSummaryRow(
                         rs.getLong("current_balance"),
                         rs.getLong("today_net"),
+                        rs.getLong("today_gross_fare"),
                         rs.getLong("today_comm"),
                         rs.getInt("today_trips")
                 ))

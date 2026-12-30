@@ -21,15 +21,18 @@ public class ShareTripQueryService implements
 
     private final ShareTripJdbcRepository repo;
     private final ActiveShareTokenStore tokenStore;
+    private final ShareTokenCipher tokenCipher;
     private final TimeProvider timeProvider;
 
     public ShareTripQueryService(
             ShareTripJdbcRepository repo,
             ActiveShareTokenStore tokenStore,
+            ShareTokenCipher tokenCipher,
             TimeProvider timeProvider
     ) {
         this.repo = repo;
         this.tokenStore = tokenStore;
+        this.tokenCipher = tokenCipher;
         this.timeProvider = timeProvider;
     }
 
@@ -51,8 +54,14 @@ public class ShareTripQueryService implements
         Instant now = timeProvider.now();
         return repo.findLatestActiveByTripId(tripId, now)
                 .map(row -> {
-                    String cachedToken = tokenStore.getIfPresent(tripId);
-                    String shareUrl = cachedToken != null ? tokenStore.buildShareUrl(cachedToken) : null;
+                    String rawToken = tokenStore.getIfPresent(tripId);
+                    if (rawToken == null) {
+                        rawToken = tokenCipher.decrypt(row.tokenEncrypted()).orElse(null);
+                        if (rawToken != null) {
+                            tokenStore.put(tripId, rawToken);
+                        }
+                    }
+                    String shareUrl = rawToken != null ? tokenStore.buildShareUrl(rawToken) : null;
                     return new TripShareSnapshotPort.ShareTripSummary(true, shareUrl, row.expiresAt());
                 });
     }

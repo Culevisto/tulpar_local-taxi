@@ -29,7 +29,6 @@ public class PricingService {
 
     private static final int NEARBY_DRIVER_SEARCH_RADIUS_METERS = 5000;
     private static final int BASE_PICKUP_ETA_WITH_SUPPLY_S = 240;
-    private static final int BASE_PICKUP_ETA_LOW_SUPPLY_S = 480;
 
     public record QuoteStopInput(
             int sequence,
@@ -45,7 +44,7 @@ public class PricingService {
             UUID quoteId,
             CarClass carClass,
             int availableDriversNearby,
-            int estimatedPickupSeconds,
+            Integer estimatedPickupSeconds,
             String currency,
             long totalAmountMinorUnits,
             PricingEngineClientPort.EngineBreakdown breakdown
@@ -121,7 +120,7 @@ public class PricingService {
         for (PricingEngineClientPort.EngineEstimate est : calculation.estimates()) {
             UUID quoteId = UUID.randomUUID();
             int nearby = nearbyByClass.getOrDefault(est.carClass(), 0);
-            int pickupEtaSeconds = estimatePickupEta(nearby, calculation.congestionRatio());
+            Integer pickupEtaSeconds = estimatePickupEta(nearby, calculation.congestionRatio());
 
             toInsert.add(new PriceQuoteJdbcRepository.NewQuoteRecord(
                     quoteId,
@@ -215,9 +214,11 @@ public class PricingService {
         return sorted;
     }
 
-    private int estimatePickupEta(int nearbyDrivers, double congestionRatio) {
+    private Integer estimatePickupEta(int nearbyDrivers, double congestionRatio) {
+        if (nearbyDrivers <= 0) {
+            return null;
+        }
         double safeRatio = Math.max(0.25, congestionRatio);
-        int base = nearbyDrivers > 0 ? BASE_PICKUP_ETA_WITH_SUPPLY_S : BASE_PICKUP_ETA_LOW_SUPPLY_S;
-        return (int) Math.round(base / Math.sqrt(safeRatio));
+        return (int) Math.round(BASE_PICKUP_ETA_WITH_SUPPLY_S / Math.sqrt(safeRatio));
     }
 }

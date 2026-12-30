@@ -77,6 +77,7 @@ public class ShareTripService {
     private final ShareTripJdbcRepository repo;
     private final TripQueryPort tripQueryPort;
     private final ActiveShareTokenStore tokenStore;
+    private final ShareTokenCipher tokenCipher;
     private final SimpMessagingTemplate messagingTemplate;
     private final ApplicationEventPublisher eventPublisher;
     private final TimeProvider timeProvider;
@@ -85,6 +86,7 @@ public class ShareTripService {
             ShareTripJdbcRepository repo,
             TripQueryPort tripQueryPort,
             ActiveShareTokenStore tokenStore,
+            ShareTokenCipher tokenCipher,
             SimpMessagingTemplate messagingTemplate,
             ApplicationEventPublisher eventPublisher,
             TimeProvider timeProvider
@@ -92,6 +94,7 @@ public class ShareTripService {
         this.repo = repo;
         this.tripQueryPort = tripQueryPort;
         this.tokenStore = tokenStore;
+        this.tokenCipher = tokenCipher;
         this.messagingTemplate = messagingTemplate;
         this.eventPublisher = eventPublisher;
         this.timeProvider = timeProvider;
@@ -120,7 +123,14 @@ public class ShareTripService {
         String rawToken = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
         Instant expiresAt = now.plus(ActiveShareTokenStore.SHARE_TTL);
 
-        repo.insertToken(UUID.randomUUID(), tripId, ShareTripJdbcRepository.sha256Hex(rawToken), expiresAt, now);
+        repo.insertToken(
+                UUID.randomUUID(),
+                tripId,
+                ShareTripJdbcRepository.sha256Hex(rawToken),
+                tokenCipher.encrypt(rawToken),
+                expiresAt,
+                now
+        );
         tokenStore.put(tripId, rawToken);
 
         return new CreateShareResponse(rawToken, tokenStore.buildShareUrl(rawToken), expiresAt);
@@ -135,7 +145,7 @@ public class ShareTripService {
         }
         Instant now = timeProvider.now();
         repo.revokeAllForTrip(tripId, now);
-        String cachedToken = tokenStore.getIfPresent(tripId);
+        String cachedToken = resolveActiveRawToken(tripId, now);
         tokenStore.invalidate(tripId);
         if (cachedToken != null) {
             eventPublisher.publishEvent(new TrackTerminatedEvent(cachedToken, "REVOKED", now));
@@ -192,7 +202,7 @@ public class ShareTripService {
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void onDriverLocationUpdated(TripDomainEvents.DriverLocationUpdatedEvent event) {
-        String rawToken = tokenStore.getIfPresent(event.tripId());
+        String rawToken = resolveActiveRawToken(event.tripId(), event.timestamp());
         if (rawToken == null) {
             return;
         }
@@ -218,7 +228,7 @@ public class ShareTripService {
         if (!event.status().isTerminal()) {
             return;
         }
-        String rawToken = tokenStore.getIfPresent(event.tripId());
+        String rawToken = resolveActiveRawToken(event.tripId(), event.timestamp());
         tokenStore.invalidate(event.tripId());
         if (rawToken != null) {
             messagingTemplate.convertAndSend(
@@ -226,6 +236,20 @@ public class ShareTripService {
                     new StompTrackTerminated("TRACK_TERMINATED", event.status().name(), event.timestamp())
             );
         }
+    }
+
+    private String resolveActiveRawToken(UUID tripId, Instant now) {
+        String cached = tokenStore.getIfPresent(tripId);
+        if (cached != null) {
+            return cached;
+        }
+        return repo.findLatestActiveByTripId(tripId, now)
+                .flatMap(row -> tokenCipher.decrypt(row.tokenEncrypted()))
+                .map(token -> {
+                    tokenStore.put(tripId, token);
+                    return token;
+                })
+                .orElse(null);
     }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)

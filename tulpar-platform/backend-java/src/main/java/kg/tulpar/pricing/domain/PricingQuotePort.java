@@ -8,6 +8,7 @@ import kg.tulpar.common.domain.enums.TrafficSource;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 public interface PricingQuotePort {
@@ -47,4 +48,6 @@ public interface PricingQuotePort {
     }
 
     LockedQuoteSnapshot lockAndConsumeQuote(UUID quoteId, UUID commuterId, Instant now);
+
+    Optional<PricingEngineClientPort.EngineBreakdown> findBreakdownByQuoteId(UUID quoteId);
 }

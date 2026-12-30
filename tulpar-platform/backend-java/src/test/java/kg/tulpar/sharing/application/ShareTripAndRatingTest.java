@@ -78,7 +78,8 @@ class ShareTripAndRatingTest {
                 "http://localhost:8000", "https://tulpar.kg/track",
                 null, null, null);
         shareTripService = new ShareTripService(
-                shareRepo, tripQueryPort, new ActiveShareTokenStore(props), messagingTemplate, eventPublisher, tp);
+                shareRepo, tripQueryPort, new ActiveShareTokenStore(props),
+                new ShareTokenCipher(props), messagingTemplate, eventPublisher, tp);
         ratingService = new RatingAndComplaintService(ratingRepo, tripQueryPort, userModerationPort, tp);
     }
 
@@ -90,7 +91,7 @@ class ShareTripAndRatingTest {
 
         when(shareRepo.findByRawToken(revokedToken)).thenReturn(Optional.of(
                 new ShareTripJdbcRepository.ShareTokenRow(
-                        UUID.randomUUID(), tripId, "h1", NOW.plusSeconds(3600), NOW.minusSeconds(10), NOW)));
+                        UUID.randomUUID(), tripId, "h1", null, NOW.plusSeconds(3600), NOW.minusSeconds(10), NOW)));
 
         assertThatThrownBy(() -> shareTripService.getPublicTrack(revokedToken))
                 .isInstanceOf(TulparException.class)
@@ -99,7 +100,7 @@ class ShareTripAndRatingTest {
 
         when(shareRepo.findByRawToken(activeToken)).thenReturn(Optional.of(
                 new ShareTripJdbcRepository.ShareTokenRow(
-                        UUID.randomUUID(), tripId, "h2", NOW.plusSeconds(3600), null, NOW)));
+                        UUID.randomUUID(), tripId, "h2", null, NOW.plusSeconds(3600), null, NOW)));
 
         // Completed trip MUST have null driverLocation, null routePolyline, null etaSeconds
         when(tripQueryPort.findPublicTrackSnapshot(tripId)).thenReturn(Optional.of(

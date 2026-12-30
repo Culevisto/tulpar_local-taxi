@@ -37,6 +37,7 @@ public class DriverLedgerQueryService {
         PaymentModels.LedgerSummaryView summary = new PaymentModels.LedgerSummaryView(
                 summaryRow.currentBalanceMinorUnits(),
                 summaryRow.todayEarningsMinorUnits(),
+                summaryRow.todayGrossFareMinorUnits(),
                 summaryRow.todayCommissionMinorUnits(),
                 summaryRow.todayCompletedTrips(),
                 Money.CURRENCY_KGS

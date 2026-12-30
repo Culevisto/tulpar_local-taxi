@@ -43,6 +43,7 @@ public final class PaymentModels {
     public record LedgerSummaryView(
             long currentBalanceMinorUnits,
             long todayEarningsMinorUnits,
+            long todayGrossFareMinorUnits,
             long todayCommissionMinorUnits,
             int todayCompletedTrips,
             String currency
